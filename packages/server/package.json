@@ -1,0 +1,8 @@
+{
+  "name": "@yase/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": { "@yase/core": "workspace:*", "qrcode-generator": "2.0.4" }
+}

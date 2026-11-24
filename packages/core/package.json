@@ -1,0 +1,8 @@
+{
+  "name": "@yase/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": { "@noble/ciphers": "2.4.0", "@noble/hashes": "2.4.0", "hash-wasm": "4.13.0" }
+}
