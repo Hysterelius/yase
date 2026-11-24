@@ -77,8 +77,6 @@ function apply(ctx: Ctx, vault: string, commitsToDrop: string[], blobs: { id: st
       run(ctx, "DELETE FROM refs WHERE vault=? AND parent=?", vault, b.id);
     }
   })();
-  // Rows go first. A crash before this loop leaves unreferenced files, never rows without files.
-  for (const b of blobs) removeBlobFile(ctx, vault, b.id);
 }
 
 /**
@@ -86,6 +84,15 @@ function apply(ctx: Ctx, vault: string, commitsToDrop: string[], blobs: { id: st
  * report after re-checking it against the current state.
  */
 export function runGc(ctx: Ctx, vault: string, opts: { dryRun?: boolean; reportPath?: string } = {}): GcReport {
+  // Plan and delete rows under one write lock. The admin CLI is a separate process, so
+  // without it a commit could land between plan and apply and reference a blob we delete.
+  const { report, deleted } = ctx.db.transaction(() => planAndApply(ctx, vault, opts)).immediate();
+  // Rows went first. A crash before this loop leaves unreferenced files, never rows without files.
+  for (const b of deleted) removeBlobFile(ctx, vault, b.id);
+  return report;
+}
+
+function planAndApply(ctx: Ctx, vault: string, opts: { dryRun?: boolean; reportPath?: string }): { report: GcReport; deleted: { id: string }[] } {
   const at = ctx.clock();
   let p = plan(ctx, vault);
   let reason: string | null = null;
@@ -107,19 +114,19 @@ export function runGc(ctx: Ctx, vault: string, opts: { dryRun?: boolean; reportP
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${new Date(at).toISOString().replace(/[:.]/g, "-")}-${vault.slice(0, 8)}-${randomHex(2)}.json`);
   if (!opts.reportPath) writeFileSync(file, JSON.stringify(report, null, 2));
-  if (dryRun) return report;
+  if (dryRun) return { report, deleted: [] };
 
   if (paused) {
     run(ctx, "INSERT INTO gc_runs (vault, at, freed_bytes, paused, reason, report) VALUES (?,?,0,1,?,?)", vault, at, reason, file);
     audit(ctx, vault, "gc_paused", null, `${reason}; report ${file}`);
-    return report;
+    return { report, deleted: [] };
   }
   apply(ctx, vault, p.commitsToDrop, p.blobsToDelete);
   report.applied = true;
   run(ctx, "INSERT INTO gc_runs (vault, at, freed_bytes, paused, reason, report) VALUES (?,?,?,0,NULL,?)", vault, at, p.bytes, opts.reportPath ?? file);
   audit(ctx, vault, "gc_run", null, `dropped ${p.commitsToDrop.length} commits, deleted ${p.blobsToDelete.length} blobs, ${p.bytes} bytes`);
   run(ctx, "DELETE FROM audit WHERE time < ?", at - 365 * DAY);
-  return report;
+  return { report, deleted: p.blobsToDelete };
 }
 
 export function runGcAll(ctx: Ctx, opts: { dryRun?: boolean } = {}): GcReport[] {

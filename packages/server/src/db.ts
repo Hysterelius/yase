@@ -105,6 +105,8 @@ export function openCtx(opts: Options): Ctx {
   const db = new Database(join(opts.dataDir, "yase.db"), { create: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA synchronous = FULL");
+  // The admin CLI is a second process. Wait for its lock instead of failing.
+  db.run("PRAGMA busy_timeout = 15000");
   db.exec(SCHEMA);
   return {
     db,
