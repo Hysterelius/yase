@@ -51,6 +51,9 @@
     "packages/server": {
       "name": "@yase/server",
       "version": "0.1.0",
+      "bin": {
+        "yase-server": "src/cli.ts",
+      },
       "dependencies": {
         "@yase/core": "workspace:*",
         "qrcode-generator": "2.0.4",

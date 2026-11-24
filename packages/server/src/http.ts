@@ -1,0 +1,178 @@
+// HTTP layer: auth, rate limit, routing, logs. Handlers do no storage work themselves.
+
+import { isBlobId, isCommitId } from "@yase/core";
+import * as admin from "./admin";
+import { blobPath, hasBlob, missingBlobs, putBlob } from "./blobs";
+import { applyCommit } from "./commit";
+import { HttpError, all, audit, events, get, head, run, sha256hex, status, type Ctx } from "./db";
+
+const MAX_JSON = 2 * 1024 * 1024;
+
+interface Device {
+  id: string;
+  vault: string;
+}
+
+const json = (status: number, body: unknown) => Response.json(body, { status });
+
+async function readBytes(req: Request, limit: number): Promise<Uint8Array> {
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > limit) throw new HttpError(413, "body too large");
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.length > limit) throw new HttpError(413, "body too large");
+  return buf;
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown>> {
+  const bytes = await readBytes(req, MAX_JSON);
+  try {
+    const v = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {}
+  throw new HttpError(400, "body must be a JSON object");
+}
+
+export function createHandler(ctx: Ctx) {
+  const buckets = new Map<string, { tokens: number; at: number }>();
+
+  function limited(key: string): boolean {
+    const now = Date.now();
+    const b = buckets.get(key) ?? { tokens: ctx.rate.burst, at: now };
+    b.tokens = Math.min(ctx.rate.burst, b.tokens + ((now - b.at) / 1000) * ctx.rate.perSec);
+    b.at = now;
+    buckets.set(key, b);
+    if (b.tokens < 1) return true;
+    b.tokens -= 1;
+    return false;
+  }
+
+  function clientIp(req: Request, socketIp: string | undefined): string | null {
+    if (ctx.trustProxy) {
+      const first = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    return socketIp ?? null;
+  }
+
+  function authenticate(req: Request, ip: string | null): { device: Device; tokenHash: string } {
+    const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "");
+    if (!m) throw new HttpError(401, "missing or bad token");
+    const tokenHash = sha256hex(m[1]!);
+    const device = get<Device & { revoked: number }>(ctx, "SELECT id, vault, revoked FROM devices WHERE token_hash=?", tokenHash);
+    if (!device || device.revoked) throw new HttpError(401, "unknown or revoked token");
+    run(ctx, "UPDATE devices SET last_seen=?, last_ip=COALESCE(?, last_ip), platform=COALESCE(?, platform), version=COALESCE(?, version) WHERE id=?",
+      ctx.clock(), ip, req.headers.get("x-yase-platform")?.slice(0, 50) ?? null, req.headers.get("x-yase-version")?.slice(0, 50) ?? null, device.id);
+    if (ip && run(ctx, "INSERT OR IGNORE INTO device_ips (device, ip) VALUES (?,?)", device.id, ip).changes)
+      audit(ctx, device.vault, "new_ip", device.id, ip);
+    return { device, tokenHash };
+  }
+
+  async function route(req: Request, url: URL, ip: string | null, info: { deviceId: string | null; bytes: number }): Promise<Response> {
+    const path = url.pathname;
+    const method = req.method;
+    if (!path.startsWith("/v1/")) throw new HttpError(404, "not found");
+
+    if (method === "POST" && path === "/v1/invites/redeem") {
+      if (limited(`ip:${ip}`)) throw new HttpError(429, "rate limit");
+      const b = await readJson(req);
+      if (typeof b.invite !== "string") throw new HttpError(400, "invite required");
+      const r = admin.redeemInvite(ctx, b.invite, String(b.platform ?? ""), String(b.version ?? ""));
+      info.deviceId = r.deviceId;
+      return json(200, r);
+    }
+
+    const { device, tokenHash } = authenticate(req, ip);
+    info.deviceId = device.id;
+    if (limited(tokenHash)) throw new HttpError(429, "rate limit");
+    const vault = device.vault;
+    const blobMatch = /^\/v1\/blobs\/([^/]+)$/.exec(path);
+
+    if (blobMatch && (method === "PUT" || method === "GET")) {
+      const id = blobMatch[1]!;
+      if (!isBlobId(id)) throw new HttpError(400, "bad blob id");
+      if (method === "PUT") {
+        const bytes = await readBytes(req, ctx.maxBlobBytes);
+        info.bytes = bytes.length;
+        return new Response(null, { status: putBlob(ctx, vault, id, bytes) ? 201 : 200 });
+      }
+      if (!hasBlob(ctx, vault, id)) throw new HttpError(404, "no such blob");
+      const file = Bun.file(blobPath(ctx, vault, id));
+      info.bytes = file.size;
+      return new Response(file, { headers: { "content-type": "application/octet-stream" } });
+    }
+
+    switch (`${method} ${path}`) {
+      case "GET /v1/config": {
+        const c = admin.getConfig(ctx, vault);
+        if (!c) throw new HttpError(404, "config not set");
+        return json(200, c);
+      }
+      case "PUT /v1/config": {
+        const b = await readJson(req);
+        const r = admin.putConfig(ctx, vault, device.id, b.expectedVersion, b.config);
+        return r.ok ? json(200, { version: r.version }) : json(409, { error: "config version is stale", version: r.version });
+      }
+      case "GET /v1/head":
+        return json(200, head(ctx, vault));
+      case "POST /v1/blobs/missing": {
+        const b = await readJson(req);
+        if (!Array.isArray(b.ids) || b.ids.length > 10_000 || !b.ids.every((i) => typeof i === "string" && isBlobId(i))) throw new HttpError(400, "ids must be up to 10000 blob ids");
+        return json(200, { missing: missingBlobs(ctx, vault, b.ids as string[]) });
+      }
+      case "POST /v1/commit": {
+        const b = await readJson(req);
+        if (typeof b.commitId !== "string" || typeof b.rootId !== "string" || (b.expectedHead !== null && typeof b.expectedHead !== "string"))
+          throw new HttpError(400, "expectedHead, commitId and rootId required");
+        const r = applyCommit(ctx, vault, device.id, b.expectedHead, b.commitId, b.rootId);
+        if (r.status === 200) return json(200, { commitId: r.commitId });
+        if (r.status === 409) return json(409, { error: "head moved", head: r.head });
+        return json(422, { error: "blobs missing", missing: r.missing });
+      }
+      case "GET /v1/log": {
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 50) || 50, 1), 500);
+        const before = url.searchParams.get("before");
+        if (before && !isCommitId(before)) throw new HttpError(400, "bad before");
+        const rows = all<{ commit_id: string; parent_id: string | null; root_id: string; device_id: string | null; name: string | null; created_at: number }>(
+          ctx,
+          `SELECT c.commit_id, c.parent_id, c.root_id, c.device_id, d.name, c.created_at FROM commits c LEFT JOIN devices d ON d.id = c.device_id
+           WHERE c.vault=?1 AND (?2 IS NULL OR c.seq < (SELECT seq FROM commits WHERE commit_id=?2 AND vault=?1)) ORDER BY c.seq DESC LIMIT ?3`,
+          vault, before, limit);
+        return json(200, { commits: rows.map((r) => ({ commitId: r.commit_id, parentId: r.parent_id, rootId: r.root_id, deviceId: r.device_id ?? "admin", deviceName: r.name ?? "admin", createdAt: r.created_at })) });
+      }
+      case "POST /v1/ack": {
+        const b = await readJson(req);
+        if (typeof b.commitId !== "string" || !get(ctx, "SELECT 1 AS x FROM commits WHERE vault=? AND commit_id=?", vault, b.commitId)) throw new HttpError(404, "no such commit");
+        run(ctx, "UPDATE devices SET base_commit=? WHERE id=?", b.commitId, device.id);
+        return new Response(null, { status: 204 });
+      }
+      case "GET /v1/status":
+        return json(200, status(ctx, vault));
+      case "GET /v1/devices":
+        return json(200, { devices: admin.listDevices(ctx, vault), events: events(ctx, vault, 20) });
+      case "POST /v1/invites": {
+        const b = await readJson(req);
+        if (typeof b.name !== "string") throw new HttpError(400, "name required");
+        return json(200, admin.createInvite(ctx, vault, b.name, device.id));
+      }
+    }
+    throw new HttpError(404, "not found");
+  }
+
+  return async (req: Request, socketIp?: string): Promise<Response> => {
+    const t0 = performance.now();
+    const url = new URL(req.url);
+    const info = { deviceId: null as string | null, bytes: 0 };
+    let res: Response;
+    try {
+      res = await route(req, url, clientIp(req, socketIp), info);
+    } catch (e) {
+      if (e instanceof HttpError) res = json(e.status, { error: e.message, ...e.extra });
+      else {
+        console.error(e);
+        res = json(500, { error: "internal error" });
+      }
+    }
+    ctx.log(JSON.stringify({ time: new Date(ctx.clock()).toISOString(), method: req.method, path: url.pathname, status: res.status, ms: Math.round((performance.now() - t0) * 10) / 10, device: info.deviceId, bytes: info.bytes }));
+    return res;
+  };
+}
