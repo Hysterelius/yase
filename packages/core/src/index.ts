@@ -1,2 +1,13 @@
 export * from "./types";
 export * from "./format/header";
+export * from "./errors";
+export { canonicalJson } from "./format/canonical";
+export { deflateRaw, inflateRaw } from "./format/deflate";
+export { encodeBase32, decodeBase32 } from "./crypto/base32";
+export * from "./crypto/keys";
+export * from "./crypto/blob";
+export * from "./crypto/chunk";
+export * from "./manifest";
+export * from "./paths";
+export { compareCodePoints, type RandomBytes } from "./bytes";
+export * from "./merge";

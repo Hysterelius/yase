@@ -37,7 +37,7 @@ Plain JSON, stored on the server. It holds nothing secret.
 {
   "format": 1,
   "vaultId": "<32 hex>",
-  "cipher": "xchacha20poly1305",
+  "cipher": "aes-256-gcm",
   "chunkSize": 8388608,
   "kdf": { "alg": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": "<32 hex>" },
   "wrappedByPassphrase": "<hex>",
@@ -47,10 +47,11 @@ Plain JSON, stored on the server. It holds nothing secret.
 ```
 
 - `m` is in KiB. `salt` is 16 random bytes.
-- `wrappedByPassphrase` = `nonce(24) || XChaCha20-Poly1305(key = kek, nonce, plaintext = masterKey, aad = "yase v1 wrap" || vaultId bytes)`.
+- `wrappedByPassphrase` = `nonce(12) || AES-256-GCM(key = kek, nonce, plaintext = masterKey, aad = "yase v1 wrap" || vaultId bytes)`. The GCM output is ciphertext followed by the 16-byte tag.
 - `wrappedByRecoveryKey` is the same with key = the recovery key's 32 bytes.
 - `check` = first 16 bytes of `HMAC-SHA256(checkKey, "yase v1 check")`. After unwrapping, compare it. A wrong passphrase fails at unwrap, instantly. A mismatch here means a damaged config.
 - Changing the passphrase replaces `kdf.salt` and `wrappedByPassphrase`. Nothing else changes.
+- Making a new recovery key replaces `wrappedByRecoveryKey`. The old recovery key stops working.
 
 ## Blobs
 
@@ -60,18 +61,18 @@ Every stored object is a blob. A blob file is:
 offset  size    field
 0       4       magic "YAS1" (59 41 53 31)
 4       1       kind: 1 = file data, 2 = shard, 3 = root
-5       1       cipher: 1 = XChaCha20-Poly1305
+5       1       cipher: 1 = AES-256-GCM
 6       2       reserved, zero
 8       32      blob ID
 40      4       ref count n
 44      32*n    refs: IDs of the blobs this one points to
-44+32n  24      nonce (random)
-68+32n  ...     ciphertext || 16-byte tag
+44+32n  12      nonce (random)
+56+32n  ...     ciphertext || 16-byte tag
 ```
 
 - Header = bytes `0 .. 44+32n`. It is the AEAD associated data, so the ID, kind and refs can't be changed without decryption failing.
-- Plaintext is decrypted with `encKey`.
-- Blob ID = `HMAC-SHA256(idKey, "yase v1 blob" || kind byte || plaintext)`. Equal content gives an equal ID, so it is stored once. After decrypting, a reader recomputes the ID and rejects a mismatch.
+- Plaintext is decrypted with `encKey`. Each blob has a fresh random nonce. Random 12-byte nonces are safe for far more blobs than a vault will ever hold (the limit is about 4 billion per key).
+- Blob ID = `HMAC-SHA256(idKey, "yase v1 blob" || kind byte || content)`. For file data, content is the plaintext. For shards and roots, content is the JSON before compression, so different compressors still give the same ID. Equal content gives an equal ID, so it is stored once. After decrypting (and inflating), a reader recomputes the ID and rejects a mismatch.
 - The server checks the magic, kind, cipher, that the header ID matches the URL, the ref count and the size. It can't check the ID itself because it has no key.
 
 ### Kind 1: file data
@@ -86,8 +87,8 @@ Plaintext is deflated JSON. Refs are every file data blob ID used by its entries
 {
   "v": 1,
   "files": {
-    "Daily/2026-11-24.md": { "b": ["<id>"], "s": 2048, "m": 1764000000000 },
-    "Attachments/scan.pdf": { "b": ["<id>", "<id>", "<id>"], "s": 20000000, "m": 1764000000000 }
+    "Attachments/scan.pdf": { "b": ["<id>", "<id>", "<id>"], "m": 1764000000000, "s": 20000000 },
+    "Daily/2026-11-24.md": { "b": ["<id>"], "m": 1764000000000, "s": 2048 }
   }
 }
 ```
@@ -96,7 +97,7 @@ Plaintext is deflated JSON. Refs are every file data blob ID used by its entries
 - `b`: data blob IDs in order. Concatenated plaintexts are the file. An empty file has `"b": []`.
 - `s`: size in bytes. `m`: modified time in ms since 1970. Informational only; never used to decide anything.
 - A path belongs to shard `HMAC-SHA256(shardKey, "yase v1 shard" || path)[0]` (a number 0 to 255).
-- Keys are sorted by code point so equal shards have equal IDs.
+- The JSON is canonical: no spaces, and the keys of every object sorted by code point (so `b`, `m`, `s`). Equal shards have equal IDs.
 
 ### Kind 3: root
 
@@ -154,6 +155,10 @@ All requests use HTTPS and `Authorization: Bearer <device token>`, except `POST 
 ```
 obsidian://yase-setup?server=<url-encoded base URL>&invite=<invite code>
 ```
+
+## Why AES-256-GCM
+
+Measured in Bun on the development machine (phase 1): AES-256-GCM through WebCrypto ran at about 1,900 MB/s encrypting 50 MB, against about 105 MB/s for XChaCha20-Poly1305 in pure JavaScript. Phones are slower again, and the 5 second target matters more than XChaCha's larger nonce. WebCrypto AES-GCM is hardware accelerated on every target platform and needs no dependency. The bench suite records current numbers.
 
 ## Changes
 

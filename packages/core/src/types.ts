@@ -28,7 +28,7 @@ export interface KdfParams {
 export interface VaultConfig {
   format: 1;
   vaultId: string;
-  cipher: "xchacha20poly1305";
+  cipher: "aes-256-gcm";
   chunkSize: number;
   kdf: KdfParams;
   wrappedByPassphrase: string;
