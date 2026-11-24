@@ -11,3 +11,4 @@ export * from "./manifest";
 export * from "./paths";
 export { compareCodePoints, type RandomBytes } from "./bytes";
 export * from "./merge";
+export * from "./sync";
