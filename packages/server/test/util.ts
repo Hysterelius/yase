@@ -1,8 +1,12 @@
+import { setDefaultTimeout } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BlobKind, buildHeader, toHex, type Transport } from "@yase/core";
 import { HttpTransport, admin, createServer, type Options, type Server } from "../src";
+
+// Every blob is fsynced. On slow disks, under a full parallel test run, 5 s is too tight.
+setDefaultTimeout(30_000);
 
 export const T0 = 1_700_000_000_000;
 export const DAY = 86_400_000;

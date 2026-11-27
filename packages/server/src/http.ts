@@ -4,7 +4,9 @@ import { isBlobId, isCommitId } from "@yase/core";
 import * as admin from "./admin";
 import { blobPath, hasBlob, missingBlobs, putBlob } from "./blobs";
 import { applyCommit } from "./commit";
-import { HttpError, all, audit, events, get, head, run, sha256hex, status, type Ctx } from "./db";
+import { HttpError, all, audit, events, get, head, relaxed, run, sha256hex, status, type Ctx } from "./db";
+
+const SEEN_EVERY_MS = 60_000;
 
 const MAX_JSON = 2 * 1024 * 1024;
 
@@ -54,14 +56,24 @@ export function createHandler(ctx: Ctx) {
     return socketIp ?? null;
   }
 
+  const seen = new Map<string, { key: string; at: number }>();
+
   function authenticate(req: Request, ip: string | null): { device: Device; tokenHash: string } {
     const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "");
     if (!m) throw new HttpError(401, "missing or bad token");
     const tokenHash = sha256hex(m[1]!);
     const device = get<Device & { revoked: number }>(ctx, "SELECT id, vault, revoked FROM devices WHERE token_hash=?", tokenHash);
     if (!device || device.revoked) throw new HttpError(401, "unknown or revoked token");
-    run(ctx, "UPDATE devices SET last_seen=?, last_ip=COALESCE(?, last_ip), platform=COALESCE(?, platform), version=COALESCE(?, version) WHERE id=?",
-      ctx.clock(), ip, req.headers.get("x-yase-platform")?.slice(0, 50) ?? null, req.headers.get("x-yase-version")?.slice(0, 50) ?? null, device.id);
+    const platform = req.headers.get("x-yase-platform")?.slice(0, 50) ?? null;
+    const version = req.headers.get("x-yase-version")?.slice(0, 50) ?? null;
+    const now = ctx.clock();
+    const key = `${ip}|${platform}|${version}`;
+    const prev = seen.get(device.id);
+    // Last seen is a hint for the Devices view. Write it at most once a minute per device.
+    if (!prev || prev.key !== key || now - prev.at >= SEEN_EVERY_MS) {
+      relaxed(ctx, () => run(ctx, "UPDATE devices SET last_seen=?, last_ip=COALESCE(?, last_ip), platform=COALESCE(?, platform), version=COALESCE(?, version) WHERE id=?", now, ip, platform, version, device.id));
+      seen.set(device.id, { key, at: now });
+    }
     if (ip && run(ctx, "INSERT OR IGNORE INTO device_ips (device, ip) VALUES (?,?)", device.id, ip).changes)
       audit(ctx, device.vault, "new_ip", device.id, ip);
     return { device, tokenHash };
@@ -93,7 +105,7 @@ export function createHandler(ctx: Ctx) {
       if (method === "PUT") {
         const bytes = await readBytes(req, ctx.maxBlobBytes);
         info.bytes = bytes.length;
-        return new Response(null, { status: putBlob(ctx, vault, id, bytes) ? 201 : 200 });
+        return new Response(null, { status: (await putBlob(ctx, vault, id, bytes)) ? 201 : 200 });
       }
       if (!hasBlob(ctx, vault, id)) throw new HttpError(404, "no such blob");
       const file = Bun.file(blobPath(ctx, vault, id));

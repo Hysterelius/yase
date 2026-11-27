@@ -6,6 +6,20 @@ import { join } from "node:path";
 import type { AuditEvent, ServerStatus } from "@yase/core";
 
 export const DAY = 86_400_000;
+
+/**
+ * Run a write that may be lost in a power cut without harm (`synchronous = NORMAL`). In WAL
+ * mode it becomes durable with the next FULL transaction. Commits, config, devices and
+ * invites stay FULL.
+ */
+export function relaxed<T>(ctx: { db: Database }, fn: () => T): T {
+  ctx.db.run("PRAGMA synchronous = NORMAL");
+  try {
+    return ctx.db.transaction(fn)();
+  } finally {
+    ctx.db.run("PRAGMA synchronous = FULL");
+  }
+}
 export const HOUR = 3_600_000;
 
 export class HttpError extends Error {
