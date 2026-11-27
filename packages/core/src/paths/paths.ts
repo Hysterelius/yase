@@ -1,5 +1,5 @@
 // Path rules: NFC, the fixed skip list, case collisions, Windows names, conflict copy names.
-// See PLAN.md ("What syncs", "Merging and conflicts") and docs/SYNC.md ("Paths").
+// See docs/SYNC.md ("Paths", "What syncs", "Merging and conflicts").
 
 import { compareCodePoints } from "../bytes";
 import type { VaultPath } from "../types";
@@ -25,7 +25,7 @@ const SKIP_FILES_AT_ROOT = [".obsidian/workspace.json", ".obsidian/workspace-mob
 const JUNK_NAMES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 
 /**
- * The fixed skip list. Not a setting. Matches PLAN.md:
+ * The fixed skip list. Not a setting. Matches docs/SYNC.md:
  * `.obsidian/plugins/yase/`, `.obsidian/workspace*.json`, `.git/` (at any depth),
  * `.trash/` (vault root), and junk file names at any depth.
  */

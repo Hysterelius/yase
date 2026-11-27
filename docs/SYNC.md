@@ -57,3 +57,29 @@ Look for the pending commit ID in the server log (or as the head).
 - On a case-insensitive file system, if two remote paths differ only by case, the second is not written locally. A warning is shown, and the file stays on the server. It is not treated as deleted.
 - On Windows, names with `< > : " | ? *`, a trailing dot or space, or reserved names (`CON`, `NUL`, `COM1` and so on) are not written locally. Same handling: warn, keep on the server, not a delete.
 - Files skipped this way are recorded in `base.json` as not present locally, so their absence is never read as a delete.
+
+## What syncs
+
+Every file in the vault, dotfiles and all of `.obsidian` included. The skip list is fixed. It is not a setting.
+
+| Skipped | Why |
+|---|---|
+| `.obsidian/plugins/yase/` | this device's token and sync state |
+| `.obsidian/workspace.json`, `.obsidian/workspace-mobile.json` | layout and cursor, rewritten every few seconds |
+| `.git/` | syncing a repo through another tool corrupts it |
+| `.trash/` | Obsidian's trash and yase's local trash |
+| `.DS_Store`, `Thumbs.db`, `desktop.ini`, `*.tmp`, `~$*`, `*.yase-tmp` | OS junk and half-written files |
+
+Files up to 1 GiB sync, split into 8 MiB chunks. Larger files are skipped with a warning.
+
+## Merging and conflicts
+
+- Text (`.md`, `.txt` and other text by content) gets a three-way merge in layers. Lines first, then words inside a clashing chunk, then Markdown rules: frontmatter merges by key, and when both sides add at the same spot, both are kept with this device first.
+- JSON (`.json`, `.canvas`) merges by key. If both sides change one key in different ways, this device's value stays and the other goes to a conflict copy.
+- Binary files changed on both sides: both are kept.
+- Deleted on one side and edited on the other: the edit is kept.
+- When a merge is not clean, yase writes a conflict copy next to the file, for example `Note (conflict 2026-11-24 1530 ipad).md`. It never puts conflict markers in a note. Conflict copies sync like any file.
+- Renames are found by matching content. When that is not clear, both files are kept.
+- First sync on a device that already has files: merge (identical files match, others become conflict copies), or take the server copy (local files go to trash).
+- Mass-change guard: a sync stops and asks if it would delete or overwrite more than 50 files, or at least 5 files that are over 10% of the vault. The CLI needs `--allow-mass-change`. Taking the server copy on a first sync is exempt.
+- Local trash is `.trash/yase/<date>/<path>`. It is emptied after 30 days.

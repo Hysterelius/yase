@@ -6,7 +6,7 @@ Yet another sync engine. It syncs an Obsidian vault across your devices through 
 
 It is not live sync. It syncs a few seconds after you stop typing, when you open the app and when you press sync. In return it stays correct when an app is killed mid-sync, and the server stays small.
 
-**Status:** planning. Nothing works yet. See [PLAN.md](PLAN.md).
+**Status:** 0.1.0, the first release. The sync engine, server, CLI and Obsidian plugin work and are well tested. The plugin has not had months of real use yet, so keep a backup.
 
 ## How it works
 
@@ -16,6 +16,41 @@ It is not live sync. It syncs a few seconds after you stop typing, when you open
 - Deleted files go to trash and stay in history.
 - Settings, themes, snippets and plugins sync too, so every device looks and works the same.
 - The server only sees encrypted data. Old history is pruned each night.
+
+## Get started
+
+1. Run the server. [docs/OPERATIONS.md](docs/OPERATIONS.md) covers Docker with Caddy, Tailscale and backups.
+2. Make a vault on the server. It prints a one-time invite as a link and a QR code.
+3. Install the plugin through [BRAT](https://github.com/TfTHacker/obsidian42-brat): add `Hysterelius/yase` as a beta plugin.
+4. Scan the QR code with your phone camera, or run "yase: Set up with an invite" on a computer. Choose a passphrase. Write down the recovery key it shows.
+5. To add another device, use "yase: Add a device" on one that is set up.
+
+The plugin has four settings: server URL, device token, passphrase and the auto-sync interval. See [packages/plugin/README.md](packages/plugin/README.md).
+
+There is also a command line tool for syncing a folder, checking the vault and restoring old versions:
+
+```sh
+bun packages/cli/src/cli.ts --help
+```
+
+## Docs
+
+- [How a sync works](docs/SYNC.md): the steps, what syncs, merging and conflicts.
+- [Wire format](docs/FORMAT.md): blobs, manifests, keys.
+- [Threat model](docs/THREAT-MODEL.md): what the server and an attacker can and can't see.
+- [Running the server](docs/OPERATIONS.md): deploy, backups, restore, lost passphrase.
+- [Moving from Self-hosted LiveSync](docs/MIGRATING.md).
+
+## Build and test
+
+```sh
+bun install
+bun test
+bun run typecheck
+bun run lint
+cd packages/plugin && bun run build   # writes dist/main.js, manifest.json, styles.css
+bun run bench                         # writes bench/results/*.json and the table below
+```
 
 ## Performance
 

@@ -1,4 +1,4 @@
-// Merge engine entry point. See PLAN.md, "Merging and conflicts".
+// Merge engine entry point. See docs/SYNC.md, "Merging and conflicts".
 import { mergeJson, type JsonClash } from "./json";
 import { mergeText, type TextConflict } from "./text";
 
