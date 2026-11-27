@@ -17,11 +17,13 @@ export interface YaseServer {
   stop(): Promise<void>;
 }
 
+/** Start a server on `dataDir`. A data dir restored from a snapshot keeps its vault. */
 export async function startYaseServer(dataDir: string): Promise<YaseServer> {
   const clockOffset = { ms: 0 };
   const server = createServer({ dataDir, log: false, clock: () => Date.now() + clockOffset.ms, rate: { perSec: 1e9, burst: 1e9 } });
   const http = server.listen(0, "127.0.0.1");
-  const vault = admin.createVault(server.ctx, "bench");
+  const existing = server.db.query("SELECT id FROM vaults WHERE name = 'bench'").get() as { id: string } | null;
+  const vault = existing?.id ?? admin.createVault(server.ctx, "bench");
   return { url: `http://127.0.0.1:${http.port}`, server, vault, clockOffset, stop: async () => server.stop() };
 }
 
@@ -33,6 +35,7 @@ export interface VaultSecret {
 
 export interface Device {
   name: string;
+  token: string;
   folder: string;
   transport: Transport;
   /** Straight to the server, for setup. */
@@ -59,18 +62,20 @@ const PASSPHRASE = "bench passphrase";
 export async function addDevice(y: YaseServer, url: string, folder: string, name: string, secret?: VaultSecret): Promise<{ device: Device; secret: VaultSecret }> {
   const { invite } = admin.createInvite(y.server.ctx, y.vault, name, null);
   const r = await redeemInvite(url, invite, "bench", "0.1.0");
-  const transport = new HttpTransport(url, r.token, { platform: "bench", version: "0.1.0" });
-  const direct = new HttpTransport(y.url, r.token, { platform: "bench", version: "0.1.0" });
-  let keys: VaultKeys;
-  let config: VaultConfig;
-  if (secret) {
-    config = secret.config;
-    keys = deriveKeys(secret.masterKey, config.vaultId);
-  } else {
+  if (!secret) {
+    const direct = new HttpTransport(y.url, r.token, { platform: "bench", version: "0.1.0" });
     const init = await initVault(direct, { vaultId: r.vaultId, passphrase: PASSPHRASE });
-    keys = init.keys;
-    config = init.config;
+    secret = { config: init.config, masterKey: init.keys.masterKey };
   }
+  return { device: attachDevice(y, url, folder, name, r.token, secret), secret };
+}
+
+/** A device that already has a token, such as one restored from a snapshot. */
+export function attachDevice(y: YaseServer, url: string, folder: string, name: string, token: string, secret: VaultSecret): Device {
+  const transport = new HttpTransport(url, token, { platform: "bench", version: "0.1.0" });
+  const direct = new HttpTransport(y.url, token, { platform: "bench", version: "0.1.0" });
+  const config = secret.config;
+  const keys = deriveKeys(secret.masterKey, config.vaultId);
   mkdirSync(folder, { recursive: true });
   const make = (extra: Partial<SyncContext> = {}): SyncEngine =>
     new SyncEngine({
@@ -86,8 +91,7 @@ export async function addDevice(y: YaseServer, url: string, folder: string, name
       concurrency: CLI_CONCURRENCY,
       ...extra,
     });
-  const device: Device = { name, folder, transport, direct, keys, config, engine: make(), setup: make({ transport: direct }), restart: make };
-  return { device, secret: { config, masterKey: keys.masterKey } };
+  return { name, token, folder, transport, direct, keys, config, engine: make(), setup: make({ transport: direct }), restart: make };
 }
 
 /** Cold start as the plugin does it: master key from secret storage, config from the server. */

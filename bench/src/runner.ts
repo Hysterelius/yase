@@ -11,7 +11,8 @@ import { DEFAULT_RUNS, repeat, type MetricsSummary } from "./metrics";
 import { startProxy, type NetProfile } from "./proxy";
 import { resultName, type BaselineResult, type BenchResult, type OkResult } from "./results";
 import type { Extras, Scenario, ScenarioContext, ServerHandle } from "./scenarios";
-import { startYaseServer, type YaseServer } from "./yase";
+import { cloneServerDir } from "./snapshot";
+import { linkCopy, startYaseServer, type YaseServer } from "./yase";
 
 export interface RunOptions {
   vault: ProfileName;
@@ -59,8 +60,12 @@ async function measureTarget(s: Scenario<any>, target: ScenarioContext["target"]
         run,
         vaultDir,
         workDir,
-        async startServer(kind) {
+        async startServer(kind, opts = {}) {
           const dataDir = join(workDir, `server-${servers.length}`);
+          if (opts.seed) {
+            if (kind === "yase") cloneServerDir(opts.seed, dataDir);
+            else linkCopy(opts.seed, dataDir);
+          }
           let upstreamUrl: string;
           let stopUpstream: () => Promise<void>;
           let yase: YaseServer | undefined;

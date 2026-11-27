@@ -48,9 +48,9 @@ export interface ScenarioContext {
   /**
    * Start a server behind the proxy. The runner stops it after teardown and counts its
    * traffic. "yase" starts the real server. "object-store" is the
-   * baselines' store.
+   * baselines' store. `seed` starts it from a copy of a snapshot's data dir.
    */
-  startServer(kind: "yase" | "object-store"): Promise<ServerHandle>;
+  startServer(kind: "yase" | "object-store", opts?: { seed?: string }): Promise<ServerHandle>;
 }
 
 export type Extras = Record<string, JsonValue>;

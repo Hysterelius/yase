@@ -1,19 +1,9 @@
 // Scenarios 8 to 10: two devices, cold start, and recovery after a crash.
 
-import { join } from "node:path";
 import type { Transport } from "@yase/core";
-import { addDevice, coldStart, linkCopy, type Device } from "../yase";
+import { coldStart, type Device } from "../yase";
 import { appendLine, notes, prepare, readText, spread, writeText, type Prepared } from "./common";
-import type { Scenario, ScenarioContext } from "./index";
-
-/** A second device that starts from the same files and merges on its first sync. */
-async function secondDevice(ctx: ScenarioContext, p: Extract<Prepared, { kind: "yase" }>): Promise<Device> {
-  const dir = join(ctx.workDir, "b");
-  linkCopy(ctx.vaultDir, dir);
-  const { device } = await addDevice(p.server.yase!, p.server.url, dir, "bench-b", p.secret);
-  await device.setup.sync({ first: "merge" });
-  return device;
-}
+import type { Scenario } from "./index";
 
 function yaseOnly(p: Prepared): Extract<Prepared, { kind: "yase" }> {
   if (p.kind !== "yase") throw new Error("this scenario has no baseline");
@@ -26,8 +16,8 @@ export const merge: Scenario<MergeState> = {
   id: 8,
   title: "Same note edited on two devices (merge time and correctness)",
   async setup(ctx) {
-    const p = yaseOnly(await prepare(ctx, { sync: true }));
-    const b = await secondDevice(ctx, p);
+    const p = yaseOnly(await prepare(ctx, { sync: true, devices: 2 }));
+    const b = p.b!;
     const path = notes(p.dir).find((n) => readText(p.dir, n).split("\n").length >= 12)!;
     const original = readText(p.dir, path);
     // Device A adds a line at the end and syncs.
@@ -57,8 +47,8 @@ export const coldStartScenario: Scenario<ColdState> = {
   id: 9,
   title: "Cold start, mobile profile, 5,000 notes, one remote change",
   async setup(ctx) {
-    const p = yaseOnly(await prepare(ctx, { sync: true }));
-    const b = await secondDevice(ctx, p);
+    const p = yaseOnly(await prepare(ctx, { sync: true, devices: 2 }));
+    const b = p.b!;
     const list = notes(p.dir);
     appendLine(p.dir, list[Math.floor(list.length / 3)]!, `Remote change in run ${ctx.run}.`);
     await p.a.setup.sync();
