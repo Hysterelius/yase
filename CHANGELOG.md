@@ -2,6 +2,17 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com) and the project uses [semantic versioning](https://semver.org).
 
+## [0.1.1] - 2026-11-27
+
+### Fixes
+
+- **plugin:** Opening the settings tab no longer freezes Obsidian
+
+### Changes
+
+- **plugin:** The settings tab uses Obsidian's own settings layout and shows up in settings search
+- **plugin:** Needs Obsidian 1.13.0 or later
+
 ## [0.1.0] - 2026-11-27
 
 ### Features
