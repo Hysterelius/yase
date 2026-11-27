@@ -1,0 +1,123 @@
+{
+  "status": "ok",
+  "name": "02-small-lan",
+  "scenario": 2,
+  "vault": "small",
+  "network": "lan",
+  "runs": 5,
+  "env": {
+    "cpu": "AMD Ryzen",
+    "cores": 8,
+    "os": "Linux",
+    "bun": "1.4.6",
+    "commit": "eefd499cf508fb2778526a45982c18bf2bf8394e",
+    "dirty": true,
+    "date": "2026-11-27T02:23:40.520Z"
+  },
+  "lossApplied": false,
+  "lossNote": "not requested",
+  "metrics": {
+    "runs": 5,
+    "wallMs": {
+      "median": 2079.935536000001,
+      "p95": 2165.176370000001
+    },
+    "cpuMs": {
+      "median": 1670.689,
+      "p95": 1820.426
+    },
+    "peakRssBytes": {
+      "median": 167718912,
+      "p95": 173047808
+    },
+    "bytesUp": {
+      "median": 47,
+      "p95": 47
+    },
+    "bytesDown": {
+      "median": 22382166,
+      "p95": 22382166
+    },
+    "requests": {
+      "median": 775,
+      "p95": 775
+    },
+    "serverBytes": {
+      "median": 22837187,
+      "p95": 22837187
+    }
+  },
+  "baselines": {
+    "naive": {
+      "status": "ok",
+      "metrics": {
+        "runs": 5,
+        "wallMs": {
+          "median": 334.4178199999951,
+          "p95": 378.2209010000006
+        },
+        "cpuMs": {
+          "median": 545.452,
+          "p95": 598.669
+        },
+        "peakRssBytes": {
+          "median": 261496832,
+          "p95": 269275136
+        },
+        "bytesUp": {
+          "median": 0,
+          "p95": 0
+        },
+        "bytesDown": {
+          "median": 22310929,
+          "p95": 22310929
+        },
+        "requests": {
+          "median": 544,
+          "p95": 544
+        },
+        "serverBytes": {
+          "median": 22274547,
+          "p95": 22274547
+        }
+      }
+    },
+    "tar": {
+      "status": "ok",
+      "metrics": {
+        "runs": 5,
+        "wallMs": {
+          "median": 217.9228329999969,
+          "p95": 232.5058269999936
+        },
+        "cpuMs": {
+          "median": 268.194,
+          "p95": 299.109
+        },
+        "peakRssBytes": {
+          "median": 254390272,
+          "p95": 291926016
+        },
+        "bytesUp": {
+          "median": 0,
+          "p95": 0
+        },
+        "bytesDown": {
+          "median": 22658112,
+          "p95": 22658112
+        },
+        "requests": {
+          "median": 1,
+          "p95": 1
+        },
+        "serverBytes": {
+          "median": 22658112,
+          "p95": 22658112
+        }
+      }
+    }
+  },
+  "extras": {
+    "files": 543
+  }
+}

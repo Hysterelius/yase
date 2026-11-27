@@ -1,0 +1,55 @@
+{
+  "status": "ok",
+  "name": "08-small-lan",
+  "scenario": 8,
+  "vault": "small",
+  "network": "lan",
+  "runs": 5,
+  "env": {
+    "cpu": "AMD Ryzen",
+    "cores": 8,
+    "os": "Linux",
+    "bun": "1.4.6",
+    "commit": "eefd499cf508fb2778526a45982c18bf2bf8394e",
+    "dirty": true,
+    "date": "2026-11-27T02:23:40.520Z"
+  },
+  "lossApplied": false,
+  "lossNote": "not requested",
+  "metrics": {
+    "runs": 5,
+    "wallMs": {
+      "median": 196.46671400000923,
+      "p95": 209.88618699999643
+    },
+    "cpuMs": {
+      "median": 75.067,
+      "p95": 93.841
+    },
+    "peakRssBytes": {
+      "median": 153710592,
+      "p95": 165228544
+    },
+    "bytesUp": {
+      "median": 17779,
+      "p95": 17781
+    },
+    "bytesDown": {
+      "median": 18570,
+      "p95": 18571
+    },
+    "requests": {
+      "median": 11,
+      "p95": 11
+    },
+    "serverBytes": {
+      "median": 23093595,
+      "p95": 26798385
+    }
+  },
+  "baselines": {},
+  "extras": {
+    "correct": true,
+    "conflictCopies": 0
+  }
+}

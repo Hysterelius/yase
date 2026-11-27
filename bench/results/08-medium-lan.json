@@ -1,0 +1,55 @@
+{
+  "status": "ok",
+  "name": "08-medium-lan",
+  "scenario": 8,
+  "vault": "medium",
+  "network": "lan",
+  "runs": 3,
+  "env": {
+    "cpu": "AMD Ryzen",
+    "cores": 8,
+    "os": "Linux",
+    "bun": "1.4.6",
+    "commit": "eefd499cf508fb2778526a45982c18bf2bf8394e",
+    "dirty": true,
+    "date": "2026-11-27T02:23:40.520Z"
+  },
+  "lossApplied": false,
+  "lossNote": "not requested",
+  "metrics": {
+    "runs": 3,
+    "wallMs": {
+      "median": 634.2542119999998,
+      "p95": 660.2653029999929
+    },
+    "cpuMs": {
+      "median": 526.602,
+      "p95": 582.907
+    },
+    "peakRssBytes": {
+      "median": 174100480,
+      "p95": 181858304
+    },
+    "bytesUp": {
+      "median": 21792,
+      "p95": 21792
+    },
+    "bytesDown": {
+      "median": 22640,
+      "p95": 22640
+    },
+    "requests": {
+      "median": 11,
+      "p95": 11
+    },
+    "serverBytes": {
+      "median": 324808908,
+      "p95": 324833627
+    }
+  },
+  "baselines": {},
+  "extras": {
+    "correct": true,
+    "conflictCopies": 0
+  }
+}

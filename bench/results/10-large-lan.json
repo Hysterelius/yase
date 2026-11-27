@@ -1,0 +1,8 @@
+{
+  "status": "not run",
+  "name": "10-large-lan",
+  "scenario": 10,
+  "vault": "large",
+  "network": "lan",
+  "reason": "skipped: the large vault (1.5 GiB) takes too long per run for this matrix"
+}
