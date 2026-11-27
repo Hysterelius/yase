@@ -13,7 +13,7 @@ The plugin is not in the community list yet. Install it with BRAT.
 3. Enter `Hysterelius/yase` and pick the latest version.
 4. Turn on "yase" in Settings, Community plugins.
 
-You need Obsidian 1.11.4 or later. Do this on every device.
+You need Obsidian 1.13.0 or later. Do this on every device.
 
 ## Set up the first device
 

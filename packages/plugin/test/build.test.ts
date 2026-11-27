@@ -25,7 +25,7 @@ test("the build writes exactly what Obsidian installs", () => {
   for (const f of ["main.js", "manifest.json", "styles.css"]) expect(existsSync(join(dist, f))).toBe(true);
   const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
   expect(manifest.id).toBe("yase");
-  expect(manifest.minAppVersion).toBe("1.11.4");
+  expect(manifest.minAppVersion).toBe("1.13.0");
   const root = JSON.parse(readFileSync(join(import.meta.dir, "../../../manifest.json"), "utf8"));
   const versions = JSON.parse(readFileSync(join(import.meta.dir, "../../../versions.json"), "utf8"));
   const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8"));

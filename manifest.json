@@ -1,9 +1,9 @@
 {
   "id": "yase",
   "name": "yase",
-  "version": "0.1.0",
-  "minAppVersion": "1.11.4",
-  "description": "End-to-end encrypted sync through a small server you run. Merges edits, keeps both versions when it can't, and survives being killed mid-sync.",
+  "version": "0.1.1",
+  "minAppVersion": "1.13.0",
+  "description": "Robust, consistent and efficient end-to-end encrypted sync.",
   "author": "Hysterelius",
   "authorUrl": "https://github.com/Hysterelius",
   "isDesktopOnly": false

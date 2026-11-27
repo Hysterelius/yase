@@ -229,7 +229,7 @@ export default class YasePlugin extends Plugin implements ViewHost {
 
   // ---------- Keys ----------
 
-  private async keyState(): Promise<string> {
+  private keyState(): string {
     if (!isConfigured(this.settings)) return "Set the server URL and device token first, or scan an invite.";
     if (this.unlocked) {
       return this.keySaved

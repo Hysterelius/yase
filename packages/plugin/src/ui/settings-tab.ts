@@ -1,6 +1,13 @@
 // The settings tab: exactly four settings. Server URL, device token, passphrase, auto-sync interval.
+//
+// The tab is declarative (Obsidian 1.13+), so Obsidian draws it like its own tabs and indexes it
+// for settings search.
+//
+// Never let a promise resolve to a `Setting`. `Setting` has a `then(cb)` method for chaining, so
+// it is a thenable: a promise that resolves to one calls `then` again forever and freezes the
+// app. So every callback here has a block body, and nothing async returns a `Setting`.
 
-import { PluginSettingTab, Setting, type App, type Plugin } from "obsidian";
+import { PluginSettingTab, type App, type Plugin, type Setting, type SettingDefinitionItem } from "obsidian";
 import { serverUrlProblem, type Settings } from "../settings";
 
 export interface SettingsHost {
@@ -8,67 +15,130 @@ export interface SettingsHost {
   saveSettings(next: Settings): Promise<void>;
   /** Unlock with this passphrase and keep the key. Returns a problem, or null. */
   enterPassphrase(p: string): Promise<string | null>;
-  keyState(): Promise<string>;
+  /** One line on whether the vault is unlocked. Synchronous, so the row never changes after it is drawn. */
+  keyState(): string;
 }
 
+type Key = keyof Settings;
+const KEYS: readonly Key[] = ["serverUrl", "deviceToken", "intervalMinutes"];
+const isKey = (k: string): k is Key => (KEYS as readonly string[]).includes(k);
+const TOKEN_DESC = "Filled in when you scan an invite. Each device has its own.";
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 export class YaseSettingTab extends PluginSettingTab {
+  /** The passphrase row while it is drawn, so its line can follow the server URL and token. */
+  private passRow: Setting | null = null;
+
   constructor(app: App, plugin: Plugin, private host: SettingsHost) {
     super(app, plugin);
+    this.icon = "refresh-cw";
   }
 
-  override display(): void {
-    const el = this.containerEl;
-    el.empty();
-    const s = this.host.settings;
-    const save = (p: Partial<Settings>) => this.host.saveSettings({ ...this.host.settings, ...p });
+  override getControlValue(key: string): unknown {
+    return isKey(key) ? this.host.settings[key] : undefined;
+  }
 
-    const url = new Setting(el)
-      .setName("Server URL")
-      .setDesc("The address of your yase server, like https://yase.example.com.")
-      .addText((t) =>
-        t.setPlaceholder("https://").setValue(s.serverUrl).onChange(async (v) => {
-          const problem = v ? serverUrlProblem(v.trim()) : null;
-          url.descEl.setText(problem ?? "The address of your yase server, like https://yase.example.com.");
-          if (!problem) await save({ serverUrl: v.trim() });
-        }),
-      );
+  override async setControlValue(key: string, value: unknown): Promise<void> {
+    if (!isKey(key)) return;
+    await this.save({ [key]: value });
+  }
 
-    new Setting(el)
-      .setName("Device token")
-      .setDesc("Filled in when you scan an invite. Each device has its own.")
-      .addText((t) => {
-        t.inputEl.type = "password";
-        t.inputEl.autocomplete = "off";
-        t.setValue(s.deviceToken).onChange((v) => save({ deviceToken: v.trim() }));
-      });
+  private async save(p: Partial<Settings>): Promise<void> {
+    try {
+      await this.host.saveSettings({ ...this.host.settings, ...p });
+    } finally {
+      // The settings change in memory even when writing data.json fails, so update the line anyway.
+      this.passRow?.setDesc(this.host.keyState());
+    }
+  }
 
-    const pass = new Setting(el).setName("Passphrase").setDesc("Checking...");
-    let typed = "";
-    pass.addText((t) => {
+  override getSettingDefinitions(): SettingDefinitionItem<Key>[] {
+    return [
+      {
+        name: "Server URL",
+        desc: "The address of your yase server, like https://yase.example.com.",
+        control: {
+          type: "text",
+          key: "serverUrl",
+          placeholder: "https://",
+          validate: (v) => {
+            const url = v.trim();
+            return url ? (serverUrlProblem(url) ?? undefined) : undefined;
+          },
+        },
+      },
+      {
+        name: "Device token",
+        desc: TOKEN_DESC,
+        aliases: ["token"],
+        render: (s) => {
+          this.deviceToken(s);
+        },
+      },
+      {
+        name: "Passphrase",
+        desc: "Unlocks the vault key on this device.",
+        aliases: ["unlock", "password", "key"],
+        render: (s) => this.passphrase(s),
+      },
+      {
+        name: "Auto-sync interval",
+        desc: "Minutes between syncs. 0 turns it off. yase also syncs when Obsidian opens and a few seconds after you stop typing.",
+        aliases: ["sync", "minutes"],
+        control: { type: "number", key: "intervalMinutes", min: 0, max: 24 * 60, step: 1, placeholder: "5" },
+      },
+    ];
+  }
+
+  /** A password field, so the token is not on screen. The text control has no password mode. */
+  private deviceToken(s: Setting): void {
+    s.addText((t) => {
       t.inputEl.type = "password";
       t.inputEl.autocomplete = "off";
-      t.setPlaceholder("Vault passphrase").onChange((v) => (typed = v));
-    });
-    pass.addButton((b) =>
-      b.setButtonText("Unlock").onClick(async () => {
-        b.setDisabled(true);
-        const problem = await this.host.enterPassphrase(typed);
-        b.setDisabled(false);
-        pass.setDesc(problem ?? (await this.host.keyState()));
-      }),
-    );
-    void this.host.keyState().then((d) => pass.setDesc(d));
-
-    new Setting(el)
-      .setName("Auto-sync interval")
-      .setDesc("Minutes between syncs. 0 turns it off. yase also syncs when Obsidian opens and a few seconds after you stop typing.")
-      .addText((t) => {
-        t.inputEl.type = "number";
-        t.inputEl.min = "0";
-        t.setValue(String(s.intervalMinutes)).onChange((v) => {
-          const n = Number(v);
-          if (Number.isFinite(n) && n >= 0) void save({ intervalMinutes: n });
-        });
+      t.setValue(this.host.settings.deviceToken).onChange(async (v) => {
+        // Nothing awaits this handler, so a failed save must not become an unhandled rejection.
+        try {
+          await this.save({ deviceToken: v.trim() });
+          s.setDesc(TOKEN_DESC);
+        } catch (e) {
+          s.setDesc(`Could not save the token: ${message(e)}`);
+        }
       });
+    });
+  }
+
+  /** The passphrase is never saved here. Unlock derives the key and puts it in secret storage. */
+  private passphrase(s: Setting): () => void {
+    this.passRow = s;
+    s.setDesc(this.host.keyState());
+    let typed = "";
+    const unlock = async (b: { setDisabled(d: boolean): unknown }) => {
+      b.setDisabled(true);
+      let problem: string | null;
+      try {
+        problem = await this.host.enterPassphrase(typed);
+      } catch (e) {
+        problem = message(e);
+      } finally {
+        b.setDisabled(false);
+      }
+      // The tab may have been drawn again while this ran. Report on the row that is showing.
+      (this.passRow ?? s).setDesc(problem ?? this.host.keyState());
+    };
+    s.addText((t) => {
+      t.inputEl.type = "password";
+      t.inputEl.autocomplete = "off";
+      t.setPlaceholder("Vault passphrase").onChange((v) => {
+        typed = v;
+      });
+    });
+    s.addButton((b) => {
+      b.setButtonText("Unlock").onClick(async () => {
+        await unlock(b);
+      });
+    });
+    return () => {
+      if (this.passRow === s) this.passRow = null;
+    };
   }
 }
