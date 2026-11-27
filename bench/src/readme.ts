@@ -59,15 +59,12 @@ function envBlock(results: BenchResult[]): string {
   if (ok.length === 0) return "No results yet. Run `bun run bench` to write them.";
   const newest = [...ok].sort((a, b) => (a.env.date < b.env.date ? 1 : a.env.date > b.env.date ? -1 : a.name < b.name ? -1 : 1))[0]!;
   const e: Environment = newest.env;
-  const same = (a: Environment): boolean => a.cpu === e.cpu && a.cores === e.cores && a.ramBytes === e.ramBytes && a.os === e.os && a.bun === e.bun;
+  const same = (a: Environment): boolean => a.cpu === e.cpu && a.cores === e.cores && a.os === e.os && a.bun === e.bun;
   const runs = ok.map((r) => r.runs);
   const lines = [
-    `- CPU: ${e.cpu}, ${e.cores} cores`,
-    `- RAM: ${fmtBytes(e.ramBytes)}`,
-    `- OS: ${e.os}`,
+    `- Tested on: ${e.cores}-core ${e.cpu}, ${e.os}`,
     `- Bun: ${e.bun}`,
     `- Commit: ${e.commit.slice(0, 7)}${e.dirty ? " (dirty)" : ""}`,
-    `- Date: ${e.date}`,
     `- Runs per result: ${Math.min(...runs) === Math.max(...runs) ? Math.min(...runs) : `${Math.min(...runs)} to ${Math.max(...runs)}`}`,
   ];
   let text = lines.join("\n");

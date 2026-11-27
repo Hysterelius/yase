@@ -16,7 +16,7 @@ const mk = (): string => {
 };
 afterAll(() => tmp.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const env: Environment = { cpu: "Test CPU", cores: 4, ramBytes: 8 * 1024 ** 3, os: "linux 6", bun: "1.4.6", commit: "abcdef1234567890", dirty: false, date: "2026-11-24T10:00:00.000Z" };
+const env: Environment = { cpu: "AMD Ryzen", cores: 4, os: "Linux", bun: "1.4.6", commit: "abcdef1234567890", dirty: false, date: "2026-11-24T10:00:00.000Z" };
 const sample = (wallMs: number, up: number): RunSample => ({ wallMs, cpuMs: wallMs / 2, peakRssBytes: 1e8, bytesUp: up, bytesDown: 0, requests: 3, serverBytes: null });
 const ok = (over: Partial<OkResult> = {}): OkResult => ({
   status: "ok",
@@ -64,7 +64,7 @@ describe("section", () => {
     expect(row).toContain("time 0.26x, bytes 0.25x");
     expect(row).toContain("not run (no store)");
     expect(s).toContain("Commit: abcdef1");
-    expect(s).toContain("Test CPU, 4 cores");
+    expect(s).toContain("Tested on: 4-core AMD Ryzen, Linux");
   });
 
   test("a not run result keeps its reason", () => {

@@ -131,7 +131,7 @@ export function parseResult(file: string, text: string): BenchResult {
   if (typeof v.runs !== "number") fail(file, "runs missing");
   if (!isObj(v.env)) fail(file, "env missing");
   for (const k of ["cpu", "os", "bun", "commit", "date"]) if (typeof v.env[k] !== "string") fail(file, `env.${k} missing`);
-  for (const k of ["cores", "ramBytes"]) if (typeof v.env[k] !== "number") fail(file, `env.${k} missing`);
+  if (typeof v.env.cores !== "number") fail(file, "env.cores missing");
   if (typeof v.env.dirty !== "boolean") fail(file, "env.dirty missing");
   if (typeof v.lossApplied !== "boolean") fail(file, "lossApplied missing");
   checkMetrics(file, "metrics", v.metrics);
