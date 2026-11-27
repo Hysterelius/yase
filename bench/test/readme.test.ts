@@ -82,6 +82,16 @@ describe("section", () => {
     expect(s).toContain("WebView: not measured.");
   });
 
+  test("charts come as light and dark pictures, with the numbers in a collapsed block", () => {
+    const s = renderSection([ok({ vault: "medium", name: "04-medium-lan" })]);
+    expect(s).toContain('<source media="(prefers-color-scheme: dark)" srcset="docs/bench/speed-targets-dark.webp">');
+    expect(s).toContain('<img src="docs/bench/speed-targets-light.webp" alt="');
+    expect(s).toContain("<details>\n<summary>All numbers</summary>\n\n#### LAN");
+    expect(s.indexOf("</details>")).toBeGreaterThan(s.indexOf("| Scenario | Vault"));
+    expect(s).toContain("### Server storage growth\n\nNot run (no result yet).");
+    expect(s).toContain("Tested on: 4-core AMD Ryzen, Linux");
+  });
+
   test("the loss line is honest", () => {
     expect(renderSection([ok()])).toContain("Packet loss was not applied");
     expect(renderSection([ok({ lossApplied: true })])).toContain("applied with `tc netem` in 1 of 1");

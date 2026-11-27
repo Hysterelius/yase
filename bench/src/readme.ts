@@ -4,6 +4,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT, type Environment } from "./env";
+import { CHART_HEADINGS, CHART_NAMES, IMAGES_URL, buildCharts, type ChartSpec } from "./charts";
+import { fmtBytes, fmtMs } from "./format";
 import { PROFILE_NAMES, type ProfileName } from "./generate";
 import type { MetricsSummary } from "./metrics";
 import { NET_IDS, NET_PROFILES, type NetId } from "./proxy";
@@ -15,22 +17,7 @@ export const README_PATH = join(REPO_ROOT, "README.md");
 
 // ---------- Formatting ----------
 
-export function fmtMs(ms: number): string {
-  if (ms < 1000) return `${ms < 10 ? ms.toFixed(1) : ms.toFixed(0)} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
-}
-
-export function fmtBytes(n: number): string {
-  if (n < 1024) return `${Math.round(n)} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB"];
-  let v = n;
-  let i = -1;
-  do {
-    v /= 1024;
-    i++;
-  } while (v >= 1024 && i < units.length - 1);
-  return `${v.toFixed(v < 10 ? 2 : 1)} ${units[i]}`;
-}
+export { fmtBytes, fmtMs };
 
 const cell = (s: string): string => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 
@@ -108,7 +95,7 @@ function netTable(results: BenchResult[], net: NetId): string {
       if (r.extras && Object.keys(r.extras).length > 0) details.push(`- Scenario ${s.id}, ${r.vault ?? "no vault"}: ${Object.entries(r.extras).map(([k, v]) => `${k} ${fmtExtra(v)}`).join(", ")}`);
     }
   }
-  let out = `### ${NET_PROFILES[net].label}\n\n${table(head, rows)}`;
+  let out = `#### ${NET_PROFILES[net].label}\n\n${table(head, rows)}`;
   if (details.length) out += `\n\nDetails:\n\n${details.join("\n")}`;
   return out;
 }
@@ -121,7 +108,7 @@ function notRunLine(results: BenchResult[], id: ScenarioId): string {
 const num = (v: JsonValue | undefined): string => (typeof v === "number" ? fmtBytes(v) : "-");
 
 function storageSection(results: BenchResult[]): string {
-  const head = `### ${scenarioTitle(11)}\n\nScenario 11. Sizes after applying the edits, before and after garbage collection. The raw vault is the size of the files themselves.\n\n`;
+  const head = `#### ${scenarioTitle(11)}\n\nScenario 11. Sizes after applying the edits, before and after garbage collection. The raw vault is the size of the files themselves.\n\n`;
   const ok = results.filter((r): r is OkResult => r.scenario === 11 && r.status === "ok");
   if (ok.length === 0) return head + notRunLine(results, 11);
   ok.sort((a, b) => vaultOrder(a.vault) - vaultOrder(b.vault));
@@ -133,7 +120,7 @@ function storageSection(results: BenchResult[]): string {
 }
 
 function cryptoSection(results: BenchResult[]): string {
-  const head = `### ${scenarioTitle(12)}\n\nScenario 12.\n\n`;
+  const head = `#### ${scenarioTitle(12)}\n\nScenario 12.\n\n`;
   const ok = results.filter((r): r is OkResult => r.scenario === 12 && r.status === "ok");
   let webview = "not measured";
   if (ok.length === 0) return head + notRunLine(results, 12) + `\n\nWebView: ${webview}.`;
@@ -150,6 +137,27 @@ function cryptoSection(results: BenchResult[]): string {
   return head + table(["Operation", "Median", "p95", "Unit"], rows) + `\n\nWebView: ${webview}.`;
 }
 
+// ---------- Charts ----------
+
+const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+function picture(c: ChartSpec): string {
+  return [
+    "<picture>",
+    `  <source media="(prefers-color-scheme: dark)" srcset="${IMAGES_URL}/${c.name}-dark.webp">`,
+    `  <img src="${IMAGES_URL}/${c.name}-light.webp" alt="${attr(c.alt)}" width="800">`,
+    "</picture>",
+  ].join("\n");
+}
+
+function chartSections(results: BenchResult[]): string[] {
+  const built = new Map(buildCharts(results).map((c) => [c.name, c]));
+  return CHART_NAMES.map((name) => {
+    const c = built.get(name);
+    return `### ${CHART_HEADINGS[name]}\n\n${c ? picture(c) : "Not run (no result yet)."}`;
+  });
+}
+
 // ---------- Section ----------
 
 export function renderSection(results: BenchResult[]): string {
@@ -157,8 +165,10 @@ export function renderSection(results: BenchResult[]): string {
     "These numbers come from `bun run bench`. The script writes them from `bench/results/*.json`. Nobody types them in. `bun run bench:check` fails when this section is out of date.",
     `### Environment\n\n${envBlock(results)}`,
     [
-      "### How to read the tables",
+      "### How to read the results",
       "",
+      "- The charts show medians. The tables under \"All numbers\" have every number, including p95.",
+      "- Charts on a log scale say so under the axis. A cell that was not run says \"not run\" and never draws as a bar.",
       "- Median and p95 use the nearest-rank method over the runs.",
       "- Bytes and requests are counted at the throttling proxy. They cover request and response bodies, not headers.",
       "- \"vs naive\" and \"vs tar\" divide the yase result by the baseline result. Below 1x means yase used less. The naive baseline uploads each changed file as its own encrypted object. The tar baseline uploads the whole vault as one encrypted tar.",
@@ -166,9 +176,8 @@ export function renderSection(results: BenchResult[]): string {
       `- ${lossLine(results)}`,
       "- Mobile cold start is approximate here. Real numbers need a real device.",
     ].join("\n"),
-    ...NET_IDS.map((n) => netTable(results, n)),
-    storageSection(results),
-    cryptoSection(results),
+    ...chartSections(results),
+    `<details>\n<summary>All numbers</summary>\n\n${[...NET_IDS.map((n) => netTable(results, n)), storageSection(results), cryptoSection(results)].join("\n\n")}\n\n</details>`,
     "### Third-party tools\n\nSelf-hosted LiveSync, Remotely Save and other sync tools: not measured.",
   ];
   return parts.join("\n\n");

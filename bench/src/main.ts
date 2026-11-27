@@ -3,6 +3,7 @@
 // Comma lists are fine for --profile, --net and --scenario. With none of
 // --profile, --net, --runs or --scenario it runs the stated matrix in matrix.ts.
 
+import { writeCharts } from "./charts";
 import { refreshReadme } from "./readme";
 import { captureEnvironment } from "./env";
 import { DEFAULT_SEED, PROFILE_NAMES, type ProfileName } from "./generate";
@@ -112,6 +113,8 @@ async function main(): Promise<void> {
       console.error(`  failed: ${e instanceof Error ? e.message : e}`);
     }
   }
+  const charts = writeCharts();
+  console.log(`charts: ${charts.sources.length} sources, ${charts.images.length} images drawn${charts.note ? ` (${charts.note})` : ""}`);
   console.log(refreshReadme() ? "README.md updated" : "README.md unchanged");
   if (failed > 0) process.exit(1);
 }

@@ -8,7 +8,8 @@
     "typecheck": "tsc -b",
     "lint": "bun run scripts/lint.ts",
     "bench": "bun run bench/src/main.ts",
-    "bench:check": "bun run bench/src/check.ts"
+    "bench:check": "bun run bench/src/check.ts",
+    "bench:charts": "bun run bench/src/charts.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
