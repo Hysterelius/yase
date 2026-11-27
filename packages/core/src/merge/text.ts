@@ -50,8 +50,23 @@ function resolveChunk(
   c: Extract<Chunk<string>, { kind: "conflict" }>,
   eol: string | null,
 ): string | null {
-  const word = diff3(splitWords(c.base.join("")), splitWords(c.local.join("")), splitWords(c.remote.join("")));
-  if (word.every((w) => w.kind === "stable")) return word.map((w) => (w as { items: string[] }).items.join("")).join("");
+  // Words only for edits inside lines, line by line. Every side must have the same number of
+  // lines, and no side line may equal a base line at another position: that would mean lines
+  // moved, and pairing them by position would splice the wrong lines together.
+  const baseSet = new Set(c.base);
+  const inPlace = (side: readonly string[]) => side.every((l, i) => l === c.base[i] || !baseSet.has(l));
+  if (c.base.length > 0 && c.local.length === c.base.length && c.remote.length === c.base.length && inPlace(c.local) && inPlace(c.remote)) {
+    let out = "";
+    for (let i = 0; i < c.base.length; i++) {
+      const word = diff3(splitWords(c.base[i]!), splitWords(c.local[i]!), splitWords(c.remote[i]!));
+      if (!word.every((w) => w.kind === "stable")) {
+        out = "";
+        break;
+      }
+      out += word.map((w) => (w as { items: string[] }).items.join("")).join("");
+      if (i === c.base.length - 1) return out;
+    }
+  }
 
   if (c.base.length === 0) {
     if (startsWith(c.local, c.remote)) return c.local.join("");

@@ -98,6 +98,14 @@ describe("text merge", () => {
     expect(clean("a\nb\n", "A\nb\n", "a\nb")).toBe("A\nb");
   });
 
+  test("shifted lines are not paired by position", () => {
+    // Both add the same item, local deletes b2, remote deletes b1. Pairing lines by position
+    // used to bring b1 back. A conflict is the safe answer.
+    const m = mergeText("b0\nb1\nb2\n", "b0\n- shared1\nb1\n", "b0\n- shared1\nb2\n");
+    expect(m.clean).toBe(false);
+    expect(m.text).toBe("b0\n- shared1\nb1\n");
+  });
+
   test("empty base", () => {
     expect(clean("", "x\n", "x\n")).toBe("x\n");
     expect(clean("", "", "x\n")).toBe("x\n");
