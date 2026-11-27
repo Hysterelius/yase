@@ -11,6 +11,7 @@ import { DEFAULT_RUNS, repeat, type MetricsSummary } from "./metrics";
 import { startProxy, type NetProfile } from "./proxy";
 import { resultName, type BaselineResult, type BenchResult, type OkResult } from "./results";
 import type { Extras, Scenario, ScenarioContext, ServerHandle } from "./scenarios";
+import { startYaseServer, type YaseServer } from "./yase";
 
 export interface RunOptions {
   vault: ProfileName;
@@ -20,6 +21,9 @@ export interface RunOptions {
   /** Try packet loss through tc netem. */
   loss?: boolean;
   env: Environment;
+  /** Run only these baselines. The others the scenario supports are recorded as not run with `skipReason`. */
+  baselines?: readonly BaselineKind[];
+  skipReason?: string;
   /** Scratch root. Default bench/.tmp. */
   tmpRoot?: string;
 }
@@ -59,17 +63,21 @@ async function measureTarget(s: Scenario<any>, target: ScenarioContext["target"]
           const dataDir = join(workDir, `server-${servers.length}`);
           let upstreamUrl: string;
           let stopUpstream: () => Promise<void>;
+          let yase: YaseServer | undefined;
           if (kind === "object-store") {
             const store = await startObjectStore(dataDir);
             upstreamUrl = store.url;
             stopUpstream = store.stop;
           } else {
-            throw new Error("the yase server is not wired into the bench yet");
+            const y = await startYaseServer(dataDir);
+            upstreamUrl = y.url;
+            stopUpstream = y.stop;
+            yase = y;
           }
           const proxy = await startProxy({ upstream: upstreamUrl, profile: o.network, ...(o.loss ? { loss: true } : {}) });
           lossApplied = proxy.lossApplied;
           lossNote = proxy.lossNote;
-          const handle: ServerHandle = { url: proxy.url, proxy, dataDir, stop: async () => (await proxy.stop(), await stopUpstream()) };
+          const handle: ServerHandle = { url: proxy.url, directUrl: upstreamUrl, proxy, dataDir, stop: async () => (await proxy.stop(), await stopUpstream()), ...(yase ? { yase } : {}) };
           servers.push(handle);
           return handle;
         },
@@ -94,11 +102,15 @@ async function measureTarget(s: Scenario<any>, target: ScenarioContext["target"]
 }
 
 export async function runScenario(s: Scenario<any>, o: RunOptions): Promise<BenchResult> {
-  const name = resultName(s.id, o.vault, o.network.id);
-  const { vaultDir } = ensureVault({ profile: o.vault, ...(o.seed !== undefined ? { seed: o.seed } : {}) });
+  const name = resultName(s.id, s.vaultless ? null : o.vault, o.network.id);
+  const vaultDir = s.vaultless ? "" : ensureVault({ profile: o.vault, ...(o.seed !== undefined ? { seed: o.seed } : {}) }).vaultDir;
   const main = await measureTarget(s, "yase", o, vaultDir);
   const baselines: Partial<Record<BaselineKind, BaselineResult>> = {};
   for (const kind of s.baselines ?? []) {
+    if (o.baselines && !o.baselines.includes(kind)) {
+      baselines[kind] = { status: "not run", reason: o.skipReason ?? "skipped" };
+      continue;
+    }
     try {
       baselines[kind] = { status: "ok", metrics: (await measureTarget(s, kind, o, vaultDir)).summary };
     } catch (e) {
@@ -109,7 +121,7 @@ export async function runScenario(s: Scenario<any>, o: RunOptions): Promise<Benc
     status: "ok",
     name,
     scenario: s.id,
-    vault: o.vault,
+    vault: s.vaultless ? null : o.vault,
     network: o.network.id,
     runs: main.summary.runs,
     env: o.env,

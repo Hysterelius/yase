@@ -13,15 +13,24 @@ import type { BaselineKind } from "../baselines/types";
 import type { ProfileName } from "../generate";
 import type { NetProfile, Proxy } from "../proxy";
 import type { JsonValue, ScenarioId } from "../results";
+import type { YaseServer } from "../yase";
+import { cryptoBench } from "./crypto";
+import { coldStartScenario, merge, recovery } from "./devices";
+import { storage } from "./storage";
+import { bigImage, hundredNotes, initialDownload, initialUpload, noop, oneNote, renames } from "./sync";
 
 /** A server (yase or a baseline object store) with the throttling proxy in front of it. */
 export interface ServerHandle {
   /** What clients connect to: the proxy URL. */
   url: string;
+  /** The server without the proxy, for untimed setup. Its traffic is not throttled or counted. */
+  directUrl: string;
   proxy: Proxy;
   /** The server's data dir, measured as "server bytes on disk". */
   dataDir: string;
   stop(): Promise<void>;
+  /** Set for the yase server: admin access for invites, GC and the clock. */
+  yase?: YaseServer;
 }
 
 export interface ScenarioContext {
@@ -38,7 +47,7 @@ export interface ScenarioContext {
   workDir: string;
   /**
    * Start a server behind the proxy. The runner stops it after teardown and counts its
-   * traffic. "yase" starts the real server (not wired yet). "object-store" is the
+   * traffic. "yase" starts the real server. "object-store" is the
    * baselines' store.
    */
   startServer(kind: "yase" | "object-store"): Promise<ServerHandle>;
@@ -49,6 +58,8 @@ export type Extras = Record<string, JsonValue>;
 export interface Scenario<S = unknown> {
   id: ScenarioId;
   title: string;
+  /** True when the scenario needs no generated vault (the crypto microbenchmarks). */
+  vaultless?: boolean;
   /** Baselines that can run this scenario. Leave out when none apply. */
   baselines?: readonly BaselineKind[];
   /** Not timed. Build the starting state: start servers, copy the vault, do earlier syncs. */
@@ -59,8 +70,11 @@ export interface Scenario<S = unknown> {
   teardown(ctx: ScenarioContext, state: S): Promise<void>;
 }
 
-/** All runnable scenarios. Empty until the engine is wired in. */
-export const registry: Scenario<any>[] = [];
+/** All runnable scenarios. */
+export const registry: Scenario<any>[] = [
+  initialUpload, initialDownload, noop, oneNote, hundredNotes, bigImage, renames,
+  merge, coldStartScenario, recovery, storage, cryptoBench,
+];
 
 export function findScenario(id: ScenarioId): Scenario<any> | undefined {
   return registry.find((s) => s.id === id);

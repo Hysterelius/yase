@@ -49,7 +49,10 @@ export class FsStore implements VaultStore {
   write(path: string, data: Uint8Array): void {
     const full = join(this.root, path);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, data);
+    // Temp file then rename, so a hard-linked copy never changes its source.
+    const tmp = `${full}.${process.pid}.bench-tmp`;
+    writeFileSync(tmp, data);
+    renameSync(tmp, full);
   }
   remove(path: string): void {
     rmSync(join(this.root, path), { force: true });
