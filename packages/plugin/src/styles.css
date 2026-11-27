@@ -1,0 +1,18 @@
+.yase-status { cursor: pointer; }
+.yase-status-problem { color: var(--text-warning); }
+.yase-problem { color: var(--text-error); }
+.yase-muted { color: var(--text-muted); font-size: var(--font-ui-small); }
+.yase-key { user-select: text; white-space: pre-wrap; word-break: break-all; padding: var(--size-4-2); background: var(--background-secondary); border-radius: var(--radius-s); }
+.yase-qr { display: flex; justify-content: center; margin: var(--size-4-3) 0; }
+.yase-qr svg { max-width: 100%; height: auto; }
+.yase-view h4 { margin-top: var(--size-4-2); }
+.yase-table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
+.yase-table th, .yase-table td { text-align: left; padding: var(--size-2-2) var(--size-4-1); border-bottom: 1px solid var(--background-modifier-border); vertical-align: top; }
+.yase-revoked { color: var(--text-faint); text-decoration: line-through; }
+.yase-diff { margin-top: var(--size-4-2); }
+.yase-plain-diff { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: var(--font-monospace); font-size: var(--font-ui-small); }
+.yase-plain-diff td { width: 50%; white-space: pre-wrap; word-break: break-word; padding: 0 var(--size-4-1); vertical-align: top; }
+.yase-plain-diff tr.yase-change td:first-child { background: rgba(var(--color-red-rgb), 0.15); }
+.yase-plain-diff tr.yase-change td:last-child { background: rgba(var(--color-green-rgb), 0.15); }
+.yase-plain-diff td.yase-empty { background: var(--background-secondary) !important; }
+.yase-merge-text { width: 100%; min-height: 50vh; font-family: var(--font-monospace); font-size: var(--font-ui-small); }
