@@ -20,7 +20,7 @@ You need Docker, a domain name, and ports 80 and 443 open. If you use Tailscale 
 
 5. Scan the QR code with your phone, or paste the link into Obsidian on a computer. You have 10 minutes.
 
-Without Docker: install Bun 1.4.6, run `bun install`, then `YASE_DATA=./data bun packages/server/src/cli.ts serve`.
+Without Docker: install Bun 1.4.5 or later, run `bun install`, then `YASE_DATA=./data bun packages/server/src/cli.ts serve`.
 
 ### Tailscale
 
