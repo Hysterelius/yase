@@ -6,3 +6,8 @@ dist/
 bench/.vaults/
 bench/.tmp/
 coverage/
+
+# Local planning and agent notes, never pushed
+CLAUDE.md
+PLAN.md
+.claude/
