@@ -3,6 +3,7 @@
 import {
   closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import { FsError, type FileStat, type Fs, type StateName, type StateStore, type VaultPath } from "@yase/core";
 
@@ -49,6 +50,34 @@ export function atomicWrite(path: string, data: Uint8Array, mode?: number, befor
       fsyncSync(dfd);
     } finally {
       closeSync(dfd);
+    }
+  } catch {
+    // Not every platform can fsync a folder. The rename itself is still atomic.
+  }
+}
+
+/**
+ * The same as atomicWrite, with the fsyncs off the event loop, so parallel writes overlap
+ * them. A sync gets just as durable a result, much faster.
+ */
+export async function atomicWriteAsync(path: string, data: Uint8Array, beforeRename?: NodeFsOptions["beforeRename"]): Promise<void> {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = tmpName(path);
+  const fh = await open(tmp, "w", 0o666);
+  try {
+    await fh.writeFile(data);
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+  beforeRename?.(tmp, path);
+  renameSync(tmp, path);
+  try {
+    const dh = await open(dirname(path), "r");
+    try {
+      await dh.sync();
+    } finally {
+      await dh.close();
     }
   } catch {
     // Not every platform can fsync a folder. The rename itself is still atomic.
@@ -137,7 +166,7 @@ export class NodeFs implements Fs {
 
   async write(path: VaultPath, data: Uint8Array): Promise<void> {
     try {
-      atomicWrite(this.abs(path), data, undefined, this.opts.beforeRename);
+      await atomicWriteAsync(this.abs(path), data, this.opts.beforeRename);
     } catch (e) {
       wrapErr(e);
     }

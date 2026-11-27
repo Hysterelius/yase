@@ -14,6 +14,8 @@ import { setupLink, terminalQr } from "@yase/server/src/cli";
 import { FileStateStore, NodeFs, STATE_DIR, atomicWrite } from "./nodefs";
 
 const VERSION = "0.1.0";
+/** Parallel transfers and writes. Local fsyncs overlap, so more than the core default pays off on a desktop. */
+export const CLI_CONCURRENCY = 8;
 
 export interface Io {
   out(s: string): void;
@@ -175,7 +177,7 @@ async function cmdSync(io: Io, a: Args): Promise<number> {
   if (a.flags.has("remember")) remember(dir, u.keys);
   const engine = new SyncEngine({
     fs: new NodeFs(dir), transport: t, state: new FileStateStore(stateDir(dir)), keys: u.keys, config: u.config,
-    device: config.deviceName, clock: io.clock ?? Date.now, skip: (p) => p === STATE_DIR || p.startsWith(STATE_DIR + "/"),
+    device: config.deviceName, clock: io.clock ?? Date.now, concurrency: CLI_CONCURRENCY, skip: (p) => p === STATE_DIR || p.startsWith(STATE_DIR + "/"),
     onEvent: (e) => printEvent(io, e),
   });
   try {
@@ -205,7 +207,7 @@ async function cmdStatus(io: Io, a: Args): Promise<number> {
   const u = await unlockFolder(io, dir, t, a.flags);
   const engine = new SyncEngine({
     fs: new NodeFs(dir), transport: t, state: new FileStateStore(stateDir(dir)), keys: u.keys, config: u.config,
-    device: config.deviceName, clock: io.clock ?? Date.now, skip: (p) => p === STATE_DIR || p.startsWith(STATE_DIR + "/"),
+    device: config.deviceName, clock: io.clock ?? Date.now, concurrency: CLI_CONCURRENCY, skip: (p) => p === STATE_DIR || p.startsWith(STATE_DIR + "/"),
   });
   const s = await engine.status();
   io.out(`server:  ${config.server}\nvault:   ${config.vaultId}\ndevice:  ${config.deviceName} (${config.deviceId})`);

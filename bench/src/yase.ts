@@ -3,7 +3,7 @@
 
 import { linkSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { FileStateStore, NodeFs, STATE_DIR } from "@yase/cli";
+import { CLI_CONCURRENCY, FileStateStore, NodeFs, STATE_DIR } from "@yase/cli";
 import { SyncEngine, deriveKeys, initVault, loadConfig, type SyncContext, type Transport, type VaultConfig, type VaultKeys } from "@yase/core";
 import { HttpTransport, admin, createServer, redeemInvite, type Server } from "@yase/server";
 
@@ -82,6 +82,8 @@ export async function addDevice(y: YaseServer, url: string, folder: string, name
       device: name,
       clock: Date.now,
       skip: isStatePath,
+      // Same as the CLI.
+      concurrency: CLI_CONCURRENCY,
       ...extra,
     });
   const device: Device = { name, folder, transport, direct, keys, config, engine: make(), setup: make({ transport: direct }), restart: make };
