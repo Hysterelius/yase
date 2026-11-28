@@ -7,7 +7,8 @@ import { VaultFs } from "../src/fs";
 import { requestUrlFetch, type RequestUrlLike } from "../src/http";
 import { MARK_OTHER, MARK_THIS, hasMarkers, mergeDraft, sideBySide } from "../src/merge-draft";
 import { qrSvg } from "../src/qr";
-import { Scheduler, type Timers, type Trigger } from "../src/scheduler";
+import { Scheduler, type Trigger } from "../src/scheduler";
+import { FakeTimers } from "./fake-timers";
 import { KeyStore, secretId, unlock, type SecretStoreLike } from "../src/secrets";
 import { DEFAULT_SETTINGS, cleanSettings, isConfigured, serverUrlProblem } from "../src/settings";
 import { deviceNameOf, makeTransport, openOrCreate, parseSetupParams, redeem, setupLink } from "../src/setup";
@@ -79,43 +80,6 @@ describe("requestUrl fetch shim", () => {
 });
 
 // ---------- scheduler ----------
-
-class FakeTimers implements Timers {
-  now = 0;
-  private next = 1;
-  jobs = new Map<number, { at: number; fn: () => void; every: number | null }>();
-  setTimeout(fn: () => void, ms: number) {
-    const id = this.next++;
-    this.jobs.set(id, { at: this.now + ms, fn, every: null });
-    return id;
-  }
-  clearTimeout(h: unknown) {
-    this.jobs.delete(h as number);
-  }
-  setInterval(fn: () => void, ms: number) {
-    const id = this.next++;
-    this.jobs.set(id, { at: this.now + ms, fn, every: ms });
-    return id;
-  }
-  clearInterval(h: unknown) {
-    this.jobs.delete(h as number);
-  }
-  async advance(ms: number) {
-    const end = this.now + ms;
-    for (;;) {
-      const due = [...this.jobs].filter(([, j]) => j.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      const [id, j] = due;
-      this.now = j.at;
-      if (j.every) j.at += j.every;
-      else this.jobs.delete(id);
-      j.fn();
-      await Promise.resolve();
-    }
-    this.now = end;
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-  }
-}
 
 describe("scheduler", () => {
   test("edits are debounced 5 s, the interval fires, 0 turns it off", async () => {

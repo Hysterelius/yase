@@ -6,7 +6,7 @@ import { ConflictTracker } from "./conflicts";
 import { SyncController, type PluginState, type PluginStateStore, type Status } from "./controller";
 import { AdapterStateStore, VaultFs, readJson, writeJson, type AdapterLike } from "./fs";
 import { requestUrlFetch, type RequestUrlLike } from "./http";
-import { Scheduler, type Trigger } from "./scheduler";
+import { QUIT_BUDGET_MS, Scheduler, type Trigger } from "./scheduler";
 import { KeyStore, unlock, type SecretStoreLike } from "./secrets";
 import { DEFAULT_SETTINGS, cleanSettings, isConfigured, type Settings } from "./settings";
 import { PROTOCOL_ACTION, deviceNameOf, hasHistory, makeTransport, openOrCreate, parseSetupParams, redeem, setupLink, type ClientInfo } from "./setup";
@@ -46,6 +46,13 @@ export default class YasePlugin extends Plugin implements ViewHost {
   private scheduler!: Scheduler;
   private statusEl: HTMLElement | null = null;
   private settingsNotice: Notice | null = null;
+  /** Layout is ready, so syncing may start. */
+  private started = false;
+  /**
+   * Set up and started. Until then yase does no work at all: no file events, no timers, no
+   * vault listing. So an unused or half set up yase costs Obsidian nothing.
+   */
+  private active = false;
 
   override async onload(): Promise<void> {
     const raw: unknown = await this.loadData();
@@ -81,7 +88,7 @@ export default class YasePlugin extends Plugin implements ViewHost {
         error: (m) => new Notice(`yase: ${m}`, 8000),
       },
     });
-    this.scheduler = new Scheduler((t) => this.controller.run(t).then(() => undefined));
+    this.scheduler = new Scheduler((t) => this.controller.run(t).then((r) => r !== null));
 
     this.registerView(VIEW_CONFLICTS, (leaf) => new ConflictsView(leaf, this));
     this.registerView(VIEW_RESOLVE, (leaf) => new ResolveView(leaf, this));
@@ -113,7 +120,7 @@ export default class YasePlugin extends Plugin implements ViewHost {
 
   private async start(): Promise<void> {
     const onFile = (f: TAbstractFile, exists = true) => {
-      if (!(f instanceof TFile) && exists) return;
+      if (!this.active || (!(f instanceof TFile) && exists)) return;
       this.conflicts.touched(f.path, exists);
       if (!this.controller.isOwnWrite(f.path) && !isSkipped(f.path)) this.scheduler.edited();
     };
@@ -121,20 +128,42 @@ export default class YasePlugin extends Plugin implements ViewHost {
     this.registerEvent(this.app.vault.on("modify", (f) => onFile(f)));
     this.registerEvent(this.app.vault.on("delete", (f) => onFile(f, false)));
     this.registerEvent(this.app.vault.on("rename", (f, old) => {
+      if (!this.active) return;
       this.conflicts.touched(old, false);
       onFile(f);
     }));
     // Going to the background (mobile) or quitting (desktop): best effort only.
     this.registerDomEvent(document, "visibilitychange", () => {
-      if (document.visibilityState === "hidden") void this.scheduler.trigger("background");
+      if (this.active && document.visibilityState === "hidden") void this.scheduler.trigger("background");
     });
-    this.registerEvent(this.app.workspace.on("quit", (tasks) => tasks.add(() => this.scheduler.trigger("background"))));
+    // Obsidian shows "Saving..." and waits for every quit task, with no time limit. So only add one
+    // when there are unsynced edits, and never wait longer than QUIT_BUDGET_MS.
+    this.registerEvent(this.app.workspace.on("quit", (tasks) => {
+      if (!this.active || this.controller.current.kind === "locked" || !this.scheduler.dirty) return;
+      tasks.add(() => this.scheduler.flush(QUIT_BUDGET_MS));
+    }));
 
-    await this.conflicts.refresh(this.fs).catch((e) => console.error("yase: could not list conflicts", e));
     await this.controller.init();
-    this.scheduler.setInterval(this.settings.intervalMinutes);
-    if (isConfigured(this.settings)) void this.scheduler.trigger("open");
+    this.started = true;
+    if (isConfigured(this.settings)) await this.activate("open");
     else this.showStatus({ ...this.controller.current, kind: "setup", text: "Not set up" });
+  }
+
+  /** Start syncing: once at launch if set up, or as soon as the settings make it set up. */
+  private async activate(trigger: Trigger): Promise<void> {
+    if (this.active || !this.started) return;
+    this.active = true;
+    await this.conflicts.refresh(this.fs).catch((e) => console.error("yase: could not list conflicts", e));
+    if (!this.active) return;
+    this.scheduler.setInterval(this.settings.intervalMinutes);
+    void this.scheduler.trigger(trigger);
+  }
+
+  /** Back to doing nothing, for example when the token is cleared. */
+  private deactivate(): void {
+    this.active = false;
+    this.scheduler.setInterval(0);
+    this.showStatus({ ...this.controller.current, kind: "setup", text: "Not set up" });
   }
 
   override onunload(): void {
@@ -171,13 +200,21 @@ export default class YasePlugin extends Plugin implements ViewHost {
   }
 
   async saveSettings(next: Settings): Promise<void> {
-    const prev = this.settings;
+    // A copy: Object.assign below changes this.settings in place.
+    const prev = { ...this.settings };
     const clean = cleanSettings(next);
     Object.assign(this.settings, clean);
     // data.json holds these three values and nothing else.
     await this.saveData({ ...clean });
     if (prev.serverUrl !== clean.serverUrl || prev.deviceToken !== clean.deviceToken) this.unlocked = null;
-    this.scheduler.setInterval(clean.intervalMinutes);
+    if (!isConfigured(clean)) {
+      if (this.active) this.deactivate();
+    } else if (!this.active) {
+      // Not "open": that may ask for the passphrase, and the settings tab has its own Unlock.
+      await this.activate("background");
+    } else {
+      this.scheduler.setInterval(clean.intervalMinutes);
+    }
   }
 
   private showStatus(s: Status): void {
@@ -330,8 +367,8 @@ export default class YasePlugin extends Plugin implements ViewHost {
     try {
       await this.setup(p.server, p.invite);
     } finally {
-      this.scheduler = new Scheduler((t) => this.controller.run(t).then(() => undefined));
-      this.scheduler.setInterval(this.settings.intervalMinutes);
+      this.scheduler = new Scheduler((t) => this.controller.run(t).then((r) => r !== null));
+      this.scheduler.setInterval(this.active ? this.settings.intervalMinutes : 0);
     }
     if (this.unlocked) this.requestSync();
   }
