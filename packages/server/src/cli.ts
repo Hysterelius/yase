@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import * as admin from "./admin";
 import { status } from "./db";
 import { runGc, runGcAll } from "./gc";
-import { createServer } from "./server";
+import { createServer, type ListenTls } from "./server";
 
 /** ANSI QR code: black modules on a white background, two rows per text line. */
 export function terminalQr(text: string): string {
@@ -24,8 +24,49 @@ export function terminalQr(text: string): string {
   return lines.join("\n");
 }
 
+/** Strip control and bidi-override characters from text a client sent, so it can't move the cursor or reorder a terminal line. */
+export function safeText(s: string): string {
+  return s.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "?");
+}
+
 export function setupLink(server: string, invite: string): string {
   return `obsidian://yase-setup?server=${encodeURIComponent(server)}&invite=${invite}`;
+}
+
+export interface ListenConfig {
+  port: number;
+  hostname: string;
+  tls?: ListenTls;
+}
+
+/** Where and how `serve` listens. TLS turns on when both a certificate and a key file are set. */
+export function listenConfig(env: Record<string, string | undefined>, portFlag?: string, read = (p: string) => readFileSync(p, "utf8")): ListenConfig {
+  const rawPort = portFlag ?? env.PORT ?? "8787";
+  const port = Number(rawPort);
+  if (!/^\d+$/.test(rawPort) || port > 65535) throw new Error(`bad port: ${rawPort}`);
+  const hostname = env.YASE_HOST || "0.0.0.0";
+  const cert = env.YASE_TLS_CERT || undefined;
+  const key = env.YASE_TLS_KEY || undefined;
+  if (!cert !== !key) throw new Error("set both YASE_TLS_CERT and YASE_TLS_KEY, or neither");
+  if (!cert || !key) return { port, hostname };
+  // Behind a proxy, devices never reach yase's UDP port, and an Alt-Svc header passed through would send them to a dead port.
+  const http3 = env.YASE_HTTP3 ? env.YASE_HTTP3 !== "0" : !env.TRUST_PROXY;
+  return { port, hostname, tls: { cert: read(cert), key: read(key), http3 } };
+}
+
+/** Problems with the address that goes into setup links. Devices send their token to it. */
+export function publicUrlWarnings(value: string | undefined): string[] {
+  if (!value) return ["YASE_PUBLIC_URL is not set, so setup links point at localhost. Set it to the address devices use."];
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return [`YASE_PUBLIC_URL is not a URL: ${value}`];
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) || u.hostname.endsWith(".ts.net");
+  if (u.protocol === "http:" && !local) return ["YASE_PUBLIC_URL uses http, so device tokens cross the network in the clear. Use https."];
+  if (u.protocol !== "http:" && u.protocol !== "https:") return [`YASE_PUBLIC_URL must be http or https: ${value}`];
+  return [];
 }
 
 function parse(argv: string[]) {
@@ -55,11 +96,22 @@ export async function main(argv: string[]): Promise<void> {
   const { flags, pos } = parse(argv);
   const dataDir = flags.get("data") ?? process.env.YASE_DATA ?? "./data";
   const port = Number(flags.get("port") ?? process.env.PORT ?? 8787);
-  const publicUrl = process.env.YASE_PUBLIC_URL ?? `http://localhost:${port}`;
-  const server = createServer({ dataDir });
+  const tlsOn = !!(process.env.YASE_TLS_CERT && process.env.YASE_TLS_KEY);
+  const publicUrl = process.env.YASE_PUBLIC_URL ?? `${tlsOn ? "https" : "http"}://localhost:${port}`;
+  let server: ReturnType<typeof createServer>;
+  try {
+    server = createServer({ dataDir });
+  } catch (e) {
+    const uid = process.getuid?.();
+    console.error(`error: can't open the data folder ${dataDir}: ${(e as Error).message}`);
+    console.error(`It must exist or be creatable, and be writable${uid === undefined ? "" : ` by uid ${uid}`}. With Docker: chown 1000:1000 <folder>.`);
+    process.exitCode = 1;
+    return;
+  }
   const ctx = server.ctx;
   const out = (s: string) => console.log(s);
   const invite = (vault: string, name: string) => {
+    for (const w of publicUrlWarnings(process.env.YASE_PUBLIC_URL)) console.error(`warning: ${w}`);
     const i = admin.createInvite(ctx, vault, name, null);
     const link = setupLink(publicUrl, i.invite);
     out(`invite:  ${i.invite}\nexpires: ${new Date(i.expiresAt).toISOString()} (10 minutes, one use)\nlink:    ${link}\n\n${terminalQr(link)}`);
@@ -67,9 +119,12 @@ export async function main(argv: string[]): Promise<void> {
   const [cmd, sub] = pos;
   try {
     if (cmd === "serve") {
-      server.listen(port);
+      const l = listenConfig(process.env, flags.get("port"));
+      for (const w of publicUrlWarnings(process.env.YASE_PUBLIC_URL)) console.error(`warning: ${w}`);
+      server.listen(l.port, l.hostname, l.tls);
       server.scheduleGc(Number(process.env.YASE_GC_HOUR ?? 3));
-      out(`yase-server listening on :${port}, data in ${dataDir}`);
+      const proto = l.tls ? (l.tls.http3 ? "https (HTTP/1.1, HTTP/2, HTTP/3)" : "https (HTTP/1.1, HTTP/2)") : "http";
+      out(`yase-server listening on ${l.hostname}:${l.port} over ${proto}, data in ${dataDir}`);
       return;
     }
     if (cmd === "vault" && sub === "create" && pos[2]) {
@@ -79,7 +134,7 @@ export async function main(argv: string[]): Promise<void> {
     } else if (cmd === "device" && sub === "add" && pos[2] && pos[3]) invite(admin.resolveVault(ctx, pos[2]), pos[3]);
     else if (cmd === "device" && sub === "list" && pos[2]) {
       for (const d of admin.listDevices(ctx, admin.resolveVault(ctx, pos[2])))
-        out(`${d.deviceId}  ${d.name}  ${d.platform} ${d.version}  last seen ${d.lastSeen ? new Date(d.lastSeen).toISOString() : "never"}  ip ${d.lastIp ?? "-"}  base ${d.baseCommit ?? "-"}${d.revoked ? "  REVOKED" : ""}`);
+        out(safeText(`${d.deviceId}  ${d.name}  ${d.platform} ${d.version}  last seen ${d.lastSeen ? new Date(d.lastSeen).toISOString() : "never"}  ip ${d.lastIp ?? "-"}  base ${d.baseCommit ?? "-"}${d.revoked ? "  REVOKED" : ""}`));
     } else if (cmd === "device" && sub === "revoke" && pos[2] && pos[3]) {
       admin.revokeDevice(ctx, admin.resolveVault(ctx, pos[2]), pos[3]);
       out("revoked");
@@ -93,7 +148,7 @@ export async function main(argv: string[]): Promise<void> {
         out(`${r.vault}: ${r.paused ? `PAUSED (${r.reason})` : r.dryRun ? "dry run" : "done"}, ${r.commitsToDrop.length} commits, ${r.blobsToDelete.length} blobs, ${r.bytes} bytes`);
     } else if (cmd === "audit" && sub) {
       for (const e of admin.auditLog(ctx, admin.resolveVault(ctx, sub), Number(flags.get("limit") ?? 50)))
-        out(`${new Date(e.time).toISOString()}  ${e.type}  ${e.deviceId ?? "-"}  ${e.detail}`);
+        out(safeText(`${new Date(e.time).toISOString()}  ${e.type}  ${e.deviceId ?? "-"}  ${e.detail}`));
     } else if (cmd === "status" && sub) out(JSON.stringify(status(ctx, admin.resolveVault(ctx, sub)), null, 2));
     else {
       out(usage);

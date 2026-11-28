@@ -19,7 +19,7 @@ It is not live sync. It syncs a few seconds after you stop typing, when you open
 
 ## Get started
 
-1. Run the server. [docs/OPERATIONS.md](docs/OPERATIONS.md) covers Docker with Caddy, Tailscale and backups.
+1. Run the server from <https://github.com/Hysterelius/yase> with Docker, Bun or Nix. Put it behind Cloudflare or Tailscale, or let it do TLS and HTTP/3 itself. [docs/OPERATIONS.md](docs/OPERATIONS.md) covers each, plus backups.
 2. Make a vault on the server. It prints a one-time invite as a link and a QR code.
 3. Install the plugin through [BRAT](https://github.com/TfTHacker/obsidian42-brat): add `Hysterelius/yase` as a beta plugin.
 4. Scan the QR code with your phone camera, or run "yase: Set up with an invite" on a computer. Choose a passphrase. Write down the recovery key it shows.

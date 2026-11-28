@@ -1,0 +1,29 @@
+# systemd unit for a bare install. See docs/OPERATIONS.md.
+# Assumes the repo is in /opt/yase, Bun is in /usr/local/bin and a "yase" user owns /var/lib/yase.
+#   sudo cp deploy/yase.service /etc/systemd/system/ && sudo systemctl enable --now yase
+[Unit]
+Description=yase sync server
+Documentation=https://github.com/Hysterelius/yase/blob/main/docs/OPERATIONS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=yase
+Group=yase
+WorkingDirectory=/opt/yase
+Environment=YASE_DATA=/var/lib/yase
+Environment=PORT=8787
+Environment=YASE_PUBLIC_URL=https://yase.example.com
+# Environment=TRUST_PROXY=cloudflare
+# Environment=YASE_TLS_CERT=/etc/yase/fullchain.pem
+# Environment=YASE_TLS_KEY=/etc/yase/privkey.pem
+ExecStart=/usr/local/bin/bun packages/server/src/cli.ts serve
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/yase
+
+[Install]
+WantedBy=multi-user.target

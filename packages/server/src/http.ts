@@ -1,5 +1,6 @@
 // HTTP layer: auth, rate limit, routing, logs. Handlers do no storage work themselves.
 
+import { isIP } from "node:net";
 import { isBlobId, isCommitId } from "@yase/core";
 import * as admin from "./admin";
 import { blobPath, hasBlob, missingBlobs, putBlob } from "./blobs";
@@ -9,6 +10,12 @@ import { HttpError, all, audit, events, get, head, relaxed, run, sha256hex, stat
 const SEEN_EVERY_MS = 60_000;
 
 const MAX_JSON = 2 * 1024 * 1024;
+
+/** Above this many rate-limit buckets, drop the ones that have refilled. Spoofed or rotating IPs can't grow memory forever. */
+const MAX_BUCKETS = 10_000;
+
+/** Client-sent labels are shown in terminals. Keep printable ASCII only, so they can't carry escape codes. */
+export const printable = (s: string) => s.replace(/[^\x20-\x7e]/g, "");
 
 interface Device {
   id: string;
@@ -20,7 +27,14 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 async function readBytes(req: Request, limit: number): Promise<Uint8Array> {
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > limit) throw new HttpError(413, "body too large");
-  const buf = new Uint8Array(await req.arrayBuffer());
+  let buf: Uint8Array;
+  try {
+    buf = new Uint8Array(await req.arrayBuffer());
+  } catch (e) {
+    // A body with no Content-Length (chunked, HTTP/2, HTTP/3) only hits Bun's limit while it is read.
+    if (/maxRequestBodySize/i.test((e as Error).message)) throw new HttpError(413, "body too large");
+    throw new HttpError(400, "could not read body");
+  }
   if (buf.length > limit) throw new HttpError(413, "body too large");
   return buf;
 }
@@ -39,6 +53,16 @@ export function createHandler(ctx: Ctx) {
 
   function limited(key: string): boolean {
     const now = Date.now();
+    if (buckets.size >= MAX_BUCKETS && !buckets.has(key)) {
+      // Drop refilled buckets first: forgetting them changes nothing. If a flood keeps them all fresh,
+      // drop the oldest too. Trimming to 90% keeps this scan rare.
+      const fullAfterMs = (ctx.rate.burst / ctx.rate.perSec) * 1000;
+      for (const [k, v] of buckets) if (now - v.at >= fullAfterMs) buckets.delete(k);
+      for (const k of buckets.keys()) {
+        if (buckets.size < MAX_BUCKETS * 0.9) break;
+        buckets.delete(k);
+      }
+    }
     const b = buckets.get(key) ?? { tokens: ctx.rate.burst, at: now };
     b.tokens = Math.min(ctx.rate.burst, b.tokens + ((now - b.at) / 1000) * ctx.rate.perSec);
     b.at = now;
@@ -49,10 +73,12 @@ export function createHandler(ctx: Ctx) {
   }
 
   function clientIp(req: Request, socketIp: string | undefined): string | null {
-    if (ctx.trustProxy) {
-      const first = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-      if (first) return first;
-    }
+    // Proxies append to X-Forwarded-For, so only the last entry comes from the proxy. Earlier ones are whatever the client sent.
+    const fromProxy =
+      ctx.trustProxy === "cloudflare" ? req.headers.get("cf-connecting-ip")?.trim()
+      : ctx.trustProxy ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
+      : undefined;
+    if (fromProxy && isIP(fromProxy)) return fromProxy;
     return socketIp ?? null;
   }
 
@@ -64,8 +90,12 @@ export function createHandler(ctx: Ctx) {
     const tokenHash = sha256hex(m[1]!);
     const device = get<Device & { revoked: number }>(ctx, "SELECT id, vault, revoked FROM devices WHERE token_hash=?", tokenHash);
     if (!device || device.revoked) throw new HttpError(401, "unknown or revoked token");
-    const platform = req.headers.get("x-yase-platform")?.slice(0, 50) ?? null;
-    const version = req.headers.get("x-yase-version")?.slice(0, 50) ?? null;
+    const label = (h: string) => {
+      const v = req.headers.get(h);
+      return v === null ? null : printable(v).slice(0, 50);
+    };
+    const platform = label("x-yase-platform");
+    const version = label("x-yase-version");
     const now = ctx.clock();
     const key = `${ip}|${platform}|${version}`;
     const prev = seen.get(device.id);
@@ -88,7 +118,7 @@ export function createHandler(ctx: Ctx) {
       if (limited(`ip:${ip}`)) throw new HttpError(429, "rate limit");
       const b = await readJson(req);
       if (typeof b.invite !== "string") throw new HttpError(400, "invite required");
-      const r = admin.redeemInvite(ctx, b.invite, String(b.platform ?? ""), String(b.version ?? ""));
+      const r = admin.redeemInvite(ctx, b.invite, printable(String(b.platform ?? "")).slice(0, 50), printable(String(b.version ?? "")).slice(0, 50));
       info.deviceId = r.deviceId;
       return json(200, r);
     }
@@ -170,7 +200,7 @@ export function createHandler(ctx: Ctx) {
     throw new HttpError(404, "not found");
   }
 
-  return async (req: Request, socketIp?: string): Promise<Response> => {
+  const handler = async (req: Request, socketIp?: string): Promise<Response> => {
     const t0 = performance.now();
     const url = new URL(req.url);
     const info = { deviceId: null as string | null, bytes: 0 };
@@ -184,7 +214,11 @@ export function createHandler(ctx: Ctx) {
         res = json(500, { error: "internal error" });
       }
     }
+    // Nothing here is safe for a shared cache: every answer depends on the token.
+    res.headers.set("cache-control", "no-store");
     ctx.log(JSON.stringify({ time: new Date(ctx.clock()).toISOString(), method: req.method, path: url.pathname, status: res.status, ms: Math.round((performance.now() - t0) * 10) / 10, device: info.deviceId, bytes: info.bytes }));
     return res;
   };
+  /** For tests: how many rate-limit buckets are held. */
+  return Object.assign(handler, { bucketCount: () => buckets.size });
 }

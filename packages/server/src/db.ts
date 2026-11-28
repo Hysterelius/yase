@@ -48,7 +48,8 @@ export interface Options {
   clock?: () => number;
   /** Largest accepted blob body in bytes. */
   maxBlobBytes?: number;
-  trustProxy?: boolean;
+  /** Read the client IP from a proxy header. `true` reads X-Forwarded-For, "cloudflare" reads CF-Connecting-IP. */
+  trustProxy?: TrustProxy;
   rate?: { perSec: number; burst: number };
   retention?: Partial<Retention>;
   /** Receives one JSON line per request. Default: stdout. `false` silences it. */
@@ -60,18 +61,20 @@ export interface Ctx {
   dataDir: string;
   clock: () => number;
   maxBlobBytes: number;
-  trustProxy: boolean;
+  trustProxy: TrustProxy;
   rate: { perSec: number; burst: number };
   retention: Retention;
   log: (line: string) => void;
 }
+
+export type TrustProxy = boolean | "cloudflare";
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && !isNaN(Number(v)) ? Number(v) : d);
 
 /** Settings from the environment. Explicit options win. */
 export function optionsFromEnv(env: Record<string, string | undefined>): Partial<Options> {
   return {
-    trustProxy: !!env.TRUST_PROXY,
+    trustProxy: env.TRUST_PROXY?.toLowerCase() === "cloudflare" ? "cloudflare" : !!env.TRUST_PROXY,
     maxBlobBytes: num(env.YASE_MAX_BLOB_BYTES, 16 * 1024 * 1024),
     rate: { perSec: num(env.YASE_RATE_PER_SEC, 50), burst: num(env.YASE_RATE_BURST, 200) },
     retention: {

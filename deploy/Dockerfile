@@ -1,5 +1,7 @@
 # yase server. Build from the repo root:
 #   docker build -f deploy/Dockerfile -t yase-server .
+# Or straight from GitHub:
+#   docker build -f deploy/Dockerfile -t yase-server https://github.com/Hysterelius/yase.git
 FROM oven/bun:1.4.5-alpine
 
 WORKDIR /app
@@ -15,9 +17,13 @@ COPY packages/core/src packages/core/src
 COPY packages/server/src packages/server/src
 
 ENV YASE_DATA=/data PORT=8787
+# A named volume copies this owner. A bind mount keeps the host's, so chown it to 1000:1000.
+RUN mkdir -p /data && chown bun:bun /data
 VOLUME /data
-EXPOSE 8787
+# TCP for HTTP/1.1 and HTTP/2, UDP for HTTP/3 (only with TLS).
+EXPOSE 8787/tcp 8787/udp
 USER bun
-HEALTHCHECK --interval=60s --timeout=5s CMD wget -qO- http://127.0.0.1:8787/v1/head >/dev/null 2>&1 || [ $? -eq 8 ]
+# Any answer below 500 means the server is up. /v1/head answers 401 without a token.
+HEALTHCHECK --interval=60s --timeout=5s CMD ["bun", "-e", "const s = process.env.YASE_TLS_CERT ? 'https' : 'http'; const r = await fetch(`${s}://127.0.0.1:${process.env.PORT}/v1/head`, { tls: { rejectUnauthorized: false } }); process.exit(r.status < 500 ? 0 : 1)"]
 ENTRYPOINT ["bun", "packages/server/src/cli.ts"]
 CMD ["serve"]

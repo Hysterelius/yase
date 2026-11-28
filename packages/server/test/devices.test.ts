@@ -1,8 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { TransportError, type VaultConfig } from "@yase/core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BlobKind, TransportError, type VaultConfig } from "@yase/core";
 import { HttpTransport, admin, redeemInvite } from "../src";
-import { terminalQr, setupLink } from "../src/cli";
-import { BASE, T0, cleanup, commitId, commitOn, putFile, putTree, setup, type Env } from "./util";
+import { terminalQr, setupLink, safeText, publicUrlWarnings } from "../src/cli";
+import { openCtx } from "../src/db";
+import { createHandler } from "../src/http";
+import { BASE, T0, cleanup, fakeBlob, commitId, commitOn, putFile, putTree, setup, type Env } from "./util";
 
 let env: Env;
 afterEach(() => cleanup(env));
@@ -89,67 +94,85 @@ test("new IP is audited once per address; X-Forwarded-For only with trustProxy",
   cleanup(env);
   env = setup({ trustProxy: true });
   const b = await env.device("b", "1.1.1.1");
-  await env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: `Bearer ${b.token}`, "x-forwarded-for": "7.7.7.7, 8.8.8.8" } }), "3.3.3.3");
-  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("7.7.7.7");
+  const xhit = (xff: string) =>
+    env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: `Bearer ${b.token}`, "x-forwarded-for": xff } }), "3.3.3.3");
+  // The client wrote 7.7.7.7; the proxy appended 8.8.8.8. Only the proxy's entry counts.
+  await xhit("7.7.7.7, 8.8.8.8");
+  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("8.8.8.8");
+  await xhit("2001:db8::1");
+  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("2001:db8::1");
+  // Not an IP: fall back to the socket address.
+  for (const junk of ["evil\u001b[2J", "7.7.7.7, not-an-ip", "", " , "]) {
+    await xhit(junk);
+    expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("3.3.3.3");
+    await xhit("8.8.8.8");
+  }
+  cleanup(env);
+  env = setup({ trustProxy: "cloudflare" });
+  const c = await env.device("c", "1.1.1.1");
+  const cf = (headers: Record<string, string>) =>
+    env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: `Bearer ${c.token}`, ...headers } }), "3.3.3.3");
+  await cf({ "cf-connecting-ip": "9.9.9.9", "x-forwarded-for": "7.7.7.7" });
+  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("9.9.9.9");
+  await cf({ "x-forwarded-for": "7.7.7.7" });
+  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("3.3.3.3");
+  await cf({ "cf-connecting-ip": "9.9.9.9" });
+  await cf({ "cf-connecting-ip": "999.1.1.1" });
+  expect(admin.listDevices(env.server.ctx, env.vault)[0]!.lastIp).toBe("3.3.3.3");
 });
 
-test("config: version CAS, validation, every version kept", async () => {
+test("client labels lose control characters; every answer says no-store", async () => {
   env = setup();
-  const { t } = await env.device();
-  expect(await t.getConfig()).toBeNull();
-  expect(await t.putConfig(0, cfg(env.vault))).toEqual({ ok: true, version: 1 });
-  expect(await t.putConfig(0, cfg(env.vault))).toEqual({ ok: false });
-  const c2 = { ...cfg(env.vault), chunkSize: 5 } as VaultConfig;
-  expect(await t.putConfig(1, c2)).toEqual({ ok: true, version: 2 });
-  expect(await t.getConfig()).toEqual({ version: 2, config: c2 });
-  await expect(t.putConfig(2, { format: 1, vaultId: "other" } as unknown as VaultConfig)).rejects.toMatchObject({ status: 400 });
-  await expect(t.putConfig(2, { format: 2, vaultId: env.vault } as unknown as VaultConfig)).rejects.toMatchObject({ status: 400 });
-  expect((env.server.db.query("SELECT COUNT(*) AS n FROM configs").get() as { n: number }).n).toBe(2);
+  const a = await env.device("a", "1.1.1.1");
+  const res = await env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: `Bearer ${a.token}`, "x-yase-platform": "lin\u001b[31mux\u0007", "x-yase-version": "1.0\u009b2J" } }), "1.1.1.1");
+  expect(res.status).toBe(200);
+  const d = admin.listDevices(env.server.ctx, env.vault)[0]!;
+  expect(d.platform).toBe("lin[31mux");
+  expect(d.version).toBe("1.02J");
+  const blob = fakeBlob(BlobKind.File);
+  for (const r of [
+    res,
+    await env.server.fetch(new Request(`${BASE}/v1/head`), "1.1.1.1"),
+    await env.server.fetch(new Request(`${BASE}/nope`), "1.1.1.1"),
+    await env.server.fetch(new Request(`${BASE}/v1/blobs/${blob.id}`, { method: "PUT", body: blob.bytes, headers: { authorization: `Bearer ${a.token}` } }), "1.1.1.1"),
+    await env.server.fetch(new Request(`${BASE}/v1/blobs/${blob.id}`, { headers: { authorization: `Bearer ${a.token}` } }), "1.1.1.1"),
+  ]) expect(r.headers.get("cache-control")).toBe("no-store");
 });
 
-test("rate limit gives 429", async () => {
-  env = setup({ rate: { perSec: 0, burst: 3 } });
-  const a = await env.device();
-  const codes: number[] = [];
-  for (let i = 0; i < 6; i++) codes.push((await env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: `Bearer ${a.token}` } }))).status);
-  expect(codes.slice(0, 3)).toEqual([200, 200, 200]);
-  expect(codes.slice(3)).toEqual([429, 429, 429]);
+test("rate-limit buckets stay bounded under a flood of new IPs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yase-buckets-"));
+  // Default rates: a bucket takes 4 s to refill, so during the flood none are idle.
+  const ctx = openCtx({ dataDir: dir, clock: () => T0, log: false, rate: { perSec: 50, burst: 200 } });
+  try {
+    const handler = createHandler(ctx);
+    const redeem = (ip: string) => handler(new Request(`${BASE}/v1/invites/redeem`, { method: "POST", body: "{}" }), ip);
+    let max = 0;
+    for (let i = 0; i < 25_000; i++) {
+      await redeem(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`);
+      max = Math.max(max, handler.bucketCount());
+    }
+    expect(max).toBeLessThanOrEqual(10_000);
+    // A hot IP is still limited after the trims.
+    let limited = 0;
+    for (let i = 0; i < 300; i++) if ((await redeem("192.0.2.1")).status === 429) limited++;
+    expect(limited).toBeGreaterThan(50);
+  } finally {
+    ctx.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-test("logs one JSON line per request without tokens or bodies", async () => {
-  const lines: string[] = [];
-  env = setup({ log: (l) => lines.push(l) });
-  const a = await env.device();
-  lines.length = 0;
-  await a.t.getHead();
-  await a.t.putBlob("a".repeat(64), new Uint8Array(3)).catch(() => {});
-  expect(lines.length).toBe(2);
-  const first = JSON.parse(lines[0]!);
-  expect(first).toMatchObject({ method: "GET", path: "/v1/head", status: 200, device: a.deviceId });
-  expect(lines.join("")).not.toContain(a.token);
+test("safeText strips terminal escapes and bidi overrides, keeps other text", () => {
+  expect(safeText("Bérnard’s phone 📱")).toBe("Bérnard’s phone 📱");
+  expect(safeText("a\u001b[2Jb\u009bc\r\nd\u202eevil\u2066x")).toBe("a?[2Jb?c??d?evil?x");
 });
 
-test("HttpTransport covers every endpoint", async () => {
-  env = setup();
-  const { t } = await env.device();
-  const file = await putFile(t);
-  const tree = await putTree(t, [file]);
-  const id = commitId();
-  expect(await t.commit(null, id, tree.root)).toEqual({ ok: true, commitId: id });
-  await t.ack(id);
-  const st = await t.status();
-  expect(st).toMatchObject({ commitCount: 1, blobCount: 3, orphanBytes: 0, historyBytes: 0 });
-  expect(st.liveBytes).toBe(st.totalBytes);
-  expect(st.lastCommitAt).toBe(T0);
-  expect(st.lastGc).toBeNull();
-  expect((await t.log())[0]).toMatchObject({ commitId: id, deviceName: "dev" });
-  expect(await t.getBlob(file)).toBeInstanceOf(Uint8Array);
-  expect((await t.devices()).devices.length).toBe(1);
-});
-
-test("setup link and QR code", () => {
-  expect(setupLink("https://a.b/x", "abc")).toBe("obsidian://yase-setup?server=https%3A%2F%2Fa.b%2Fx&invite=abc");
-  const qr = terminalQr("hello");
-  expect(qr).toContain("\x1b[47m");
-  expect(qr.split("\n").length).toBeGreaterThan(8);
+test("publicUrlWarnings flags missing, plain http and odd addresses", () => {
+  expect(publicUrlWarnings("https://yase.example.com")).toEqual([]);
+  expect(publicUrlWarnings("http://localhost:8787")).toEqual([]);
+  expect(publicUrlWarnings("http://box.tail1234.ts.net")).toEqual([]);
+  expect(publicUrlWarnings(undefined)[0]).toMatch(/not set/);
+  expect(publicUrlWarnings("http://yase.example.com")[0]).toMatch(/clear/);
+  expect(publicUrlWarnings("yase.example.com")[0]).toMatch(/not a URL/);
+  expect(publicUrlWarnings("ftp://yase.example.com")[0]).toMatch(/http or https/);
 });

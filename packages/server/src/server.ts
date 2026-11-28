@@ -11,8 +11,17 @@ export interface Server {
   ctx: Ctx;
   /** Start the daily GC at `hour` local time. */
   scheduleGc: (hour: number) => void;
-  /** Listen on a port with Bun.serve. */
-  listen: (port: number, hostname?: string) => ReturnType<typeof Bun.serve>;
+  /** Listen on a port with Bun.serve. With `tls`, also serve HTTP/2 and, unless turned off, HTTP/3. */
+  listen: (port: number, hostname?: string, tls?: ListenTls) => ReturnType<typeof Bun.serve>;
+}
+
+export interface ListenTls {
+  /** PEM certificate chain. */
+  cert: string;
+  /** PEM private key. */
+  key: string;
+  /** Also listen for HTTP/3 (QUIC) on the same port, over UDP. */
+  http3: boolean;
 }
 
 export function createServer(opts: Options): Server {
@@ -24,8 +33,14 @@ export function createServer(opts: Options): Server {
     ctx,
     db: ctx.db,
     scheduleGc: (hour) => void stops.push(scheduleGc(ctx, hour)),
-    listen: (port, hostname = "0.0.0.0") => {
-      const s = Bun.serve({ port, hostname, maxRequestBodySize: ctx.maxBlobBytes + 1024, fetch: (req, srv) => fetch(req, srv.requestIP(req)?.address) });
+    listen: (port, hostname = "0.0.0.0", tls) => {
+      const s = Bun.serve({
+        port,
+        hostname,
+        maxRequestBodySize: ctx.maxBlobBytes + 1024,
+        ...(tls ? { tls: { cert: tls.cert, key: tls.key }, http2: true, http3: tls.http3 } : {}),
+        fetch: (req, srv) => fetch(req, srv.requestIP(req)?.address),
+      });
       stops.push(() => void s.stop(true));
       return s;
     },

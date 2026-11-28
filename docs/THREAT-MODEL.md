@@ -24,6 +24,12 @@ yase protects the content of your vault from the server and from anyone who gets
 - **Swap blobs.** The blob ID is inside the authenticated header and is recomputed after decrypting, so a swap is caught.
 - **Guess weak passphrases** offline from the vault config.
 
+## What a proxy in front can see
+
+Cloudflare, a tunnel or any proxy that ends TLS sees what the server sees, plus device tokens, since they ride in each request. With a token it can do what a [stolen token](#what-a-stolen-device-token-allows) allows. It still can't read your notes. If you don't want to trust a proxy with tokens, let yase do TLS itself or use Tailscale.
+
+With `TRUST_PROXY` set, the IP in the audit log comes from a header. Only set it when every request comes through the proxy. Otherwise anyone can write that header.
+
 ## What a stolen device token allows
 
 A token belongs to one vault. With it, someone can download ciphertext, upload junk blobs, make invites and push commits. They can't read anything without the master key. Junk commits stay in history and can be rolled back. Revoke a lost token with `yase-server device revoke`.
