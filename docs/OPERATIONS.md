@@ -1,6 +1,6 @@
 # Running the server
 
-The code is at <https://github.com/Hysterelius/yase>. Run the server one of three ways: [Docker](#docker), [bare with Bun](#bare-with-bun) or [Nix](#nix). Then put it on HTTPS with [Cloudflare](#cloudflare), [yase's own TLS](#tls-and-http3-in-yase) or [Tailscale](#tailscale). You don't need Caddy or any other proxy.
+The code is at <https://github.com/Hysterelius/yase>. Run the server one of three ways: [Docker](#docker), [bare with Bun](#bare-with-bun) or [Nix](#nix). Then put it on HTTPS with [Cloudflare](#cloudflare), [yase's own TLS](#tls-and-http3-in-yase), [Tailscale](#tailscale) or [Caddy](#caddy). You don't need a proxy, but any of these works.
 
 ## Start it
 
@@ -144,6 +144,27 @@ yase reads the certificate at start and won't start if it can't read it, or if t
 - NixOS with `security.acme`: set `security.acme.certs."yase.example.com".reloadServices = [ "yase" ];`.
 
 The key must be readable by the user yase runs as. certbot keeps keys readable by root only. The NixOS module handles this for you: systemd passes the files to the service. On a bare install, have the deploy hook copy them to `/etc/yase/`, owned by the `yase` group, mode 640.
+
+### Caddy
+
+Caddy gets a certificate by itself and serves HTTP/3 to your devices. Run yase on the same machine:
+
+1. Start yase with `YASE_HOST=127.0.0.1` and `TRUST_PROXY=1`. With Docker, publish the port as `127.0.0.1:8787:8787` instead of setting `YASE_HOST`.
+2. Add this to your Caddyfile, with your domain:
+
+   ```caddy
+   yase.example.com {
+   	# The largest upload is 16 MiB.
+   	request_body {
+   		max_size 20MB
+   	}
+   	reverse_proxy 127.0.0.1:8787
+   }
+   ```
+
+3. Reload Caddy: `systemctl reload caddy`. Ports 80 and 443 must be open, and UDP 443 too for HTTP/3.
+
+Caddy replaces any `X-Forwarded-For` a client sends, so `TRUST_PROXY=1` gets the real IP. yase leaves its own HTTP/3 off, since Caddy only reaches it over TCP.
 
 ### Tailscale
 
