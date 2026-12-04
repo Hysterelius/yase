@@ -1,5 +1,5 @@
 # The yase server and admin CLI. Only the server and core sources are copied.
-# The three npm dependencies are fetched by the hashes in bun.lock.
+# The four npm dependencies are fetched by the hashes in bun.lock.
 { lib, stdenvNoCC, bun, fetchurl, makeWrapper }:
 
 let
@@ -12,6 +12,7 @@ let
   };
   deps = [
     (npm "@noble/hashes" "2.4.0" "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==")
+    (npm "citty" "0.2.2" "sha512-+6vJA3L98yv+IdfKGZHBNiGW5KHn22e/JwID0Strsz8h4S/csAu/OuICwxrg44k5MRiZHWIo8XXuJgQTriRP4w==")
     (npm "hash-wasm" "4.13.0" "sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ==")
     (npm "qrcode-generator" "2.0.4" "sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==")
   ];
@@ -58,7 +59,7 @@ stdenvNoCC.mkDerivation {
     export HOME=$TMPDIR YASE_DATA=$TMPDIR/data
     out_text=$($out/bin/yase-server 2>&1 || true)
     echo "$out_text"
-    echo "$out_text" | grep -q "usage: yase-server"
+    echo "$out_text" | grep -q "yase-server serve"
     YASE_PUBLIC_URL=https://y.example $out/bin/yase-server vault create check | grep -q "vault id:"
   '';
 

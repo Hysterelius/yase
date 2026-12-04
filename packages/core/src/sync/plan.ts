@@ -187,7 +187,7 @@ async function mergeBoth(
     merged = fm.merged;
     clean = fm.clean;
   }
-  const ids = fileBlobIds(ctx.keys.idKey, merged, ctx.config.chunkSize);
+  const ids = await fileBlobIds(ctx.keys.idKey, merged, ctx.config.chunkSize);
   let entry: FileEntry;
   if (sameIds(ids, l.b)) entry = { b: l.b, s: l.s, m: l.m };
   else if (sameIds(ids, r.b)) entry = r;

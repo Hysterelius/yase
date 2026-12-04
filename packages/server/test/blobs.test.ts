@@ -16,14 +16,15 @@ test("upload validation", async () => {
   const { token } = await env.device();
   const ok = fakeBlob(BlobKind.File);
   expect((await put(token, ok.id, ok.bytes)).status).toBe(201);
-  // header id differs from URL
-  expect((await put(token, randomId(), ok.bytes)).status).toBe(400);
+  // The ID isn't in the blob, so the server can't tell a blob filed under another ID. Clients can:
+  // the ID is in the AEAD data, so such a blob fails to decrypt.
+  expect((await put(token, randomId(), ok.bytes)).status).toBe(201);
   // bad magic
   const badMagic = fakeBlob(BlobKind.File);
   badMagic.bytes[0] = 0;
   expect((await put(token, badMagic.id, badMagic.bytes)).status).toBe(400);
-  // bad kind, bad cipher
-  for (const [off, val] of [[4, 9], [5, 7]] as const) {
+  // bad version, bad kind, bad cipher, non-minimal ref count
+  for (const [off, val] of [[1, 2], [2, 9], [3, 7], [4, 0x80]] as const) {
     const b = fakeBlob(BlobKind.File);
     b.bytes[off] = val;
     expect((await put(token, b.id, b.bytes)).status).toBe(400);
@@ -35,7 +36,7 @@ test("upload validation", async () => {
   expect((await put(token, big.id, big.bytes)).status).toBe(413);
   // file blob with refs
   const id = randomId();
-  const header = buildHeader(BlobKind.File, id, [randomId()]);
+  const header = buildHeader(BlobKind.File, [randomId()]);
   const withRefs = new Uint8Array(header.length + 64);
   withRefs.set(header);
   expect((await put(token, id, withRefs)).status).toBe(400);
@@ -44,12 +45,12 @@ test("upload validation", async () => {
   // unsorted refs
   const [a, b] = [randomId(), randomId()].sort() as [string, string];
   const bad = fakeBlob(BlobKind.Shard, [a]);
-  const hdr = buildHeader(BlobKind.Shard, bad.id, [b, a]);
+  const hdr = buildHeader(BlobKind.Shard, [b, a]);
   const unsorted = new Uint8Array(hdr.length + 64);
   unsorted.set(hdr);
   expect((await put(token, bad.id, unsorted)).status).toBe(400);
-  // nothing rejected was stored
-  expect((env.server.db.query("SELECT COUNT(*) AS n FROM blobs").get() as { n: number }).n).toBe(1);
+  // nothing rejected was stored (the two accepted above are)
+  expect((env.server.db.query("SELECT COUNT(*) AS n FROM blobs").get() as { n: number }).n).toBe(2);
 });
 
 test("PUT is idempotent and never rewrites a stored blob", async () => {

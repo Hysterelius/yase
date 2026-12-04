@@ -3,7 +3,7 @@
 import { mkdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { isBlobId, parseHeader } from "@yase/core";
+import { isBlobId, parseHeader } from "@yase/core/src/format/header";
 import { HttpError, all, get, relaxed, run, randomHex, type Ctx } from "./db";
 
 export function blobPath(ctx: Ctx, vault: string, id: string): string {
@@ -31,7 +31,8 @@ export async function putBlob(ctx: Ctx, vault: string, id: string, bytes: Uint8A
   } catch (e) {
     throw new HttpError(400, `bad blob: ${(e as Error).message}`);
   }
-  if (header.id !== id) throw new HttpError(400, "blob id does not match header");
+  // The ID isn't in the blob. The URL is the ID, and clients bind it into the AEAD data, so a blob filed
+  // under the wrong ID fails to decrypt. The server can't check that without keys.
   if (hasBlob(ctx, vault, id)) return false;
 
   const path = blobPath(ctx, vault, id);

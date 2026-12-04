@@ -4,6 +4,13 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
-  "bin": { "yase-server": "src/cli.ts" },
-  "dependencies": { "@noble/hashes": "2.4.0", "@yase/core": "workspace:*", "qrcode-generator": "2.0.4" }
+  "bin": {
+    "yase-server": "src/cli.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "@yase/core": "workspace:*",
+    "citty": "0.2.2",
+    "qrcode-generator": "2.0.4"
+  }
 }

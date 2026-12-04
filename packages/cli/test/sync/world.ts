@@ -4,9 +4,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  SyncEngine, allCommits, fileBlobIds, initVault, isSkipped, loadManifest,
+  SyncEngine, allCommits, initVault, isSkipped, loadManifest,
   type SyncContext, type SyncOptions, type SyncResult, type Transport, type VaultConfig, type VaultKeys,
 } from "@yase/core";
+import { syncFileIds } from "@yase/core/test/helpers";
 import { HttpTransport, admin, createServer, redeemInvite, type Server } from "@yase/server";
 import { Fault, FaultFs, FaultState, MemFs, MemState, faultTransport } from "./mem";
 
@@ -101,8 +102,9 @@ export class World {
     return out;
   }
 
+  /** The file's data blob IDs, joined: the same key a manifest entry gives. Worked out synchronously. */
   key(data: Uint8Array): string {
-    return fileBlobIds(this.keys.idKey, data, this.config.chunkSize).join(",");
+    return syncFileIds(this.keys.idKey, data, this.config.chunkSize);
   }
 
   /** Sync every device in turn until a whole round changes nothing. Returns the number of rounds. */

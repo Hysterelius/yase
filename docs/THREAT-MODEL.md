@@ -11,7 +11,7 @@ yase protects the content of your vault from the server and from anyone who gets
 ## What the server can see
 
 - How many blobs there are, their sizes and when they were uploaded.
-- Which blobs are file data, shards or roots, and which blobs point to which. A shard lists the data blobs of the files in it, so the server can group blobs by shard. It learns nothing from that about paths.
+- Which blobs are file data, shards or roots, and which blobs point to which. A shard lists the data blobs of the files in it, so the server can group blobs by shard. A root lists its shards in shard-number order, so the server can tell when the same shard number changes between commits. It learns nothing from that about paths.
 - When identical content is uploaded again, because the blob ID is the same. This is what saves space on renames.
 - Commit times, which device made each commit, device names, platforms, app versions and last IP addresses.
 - The vault config: Argon2id settings, salt and the wrapped master key. That is enough to try passphrases offline, so use a strong one. Argon2id at 64 MiB makes each guess slow.
@@ -21,8 +21,9 @@ yase protects the content of your vault from the server and from anyone who gets
 - **Delete or withhold data.** Encryption can't stop this. Keep backups (see [Backups and restore](https://github.com/Hysterelius/yase/wiki/Backups-and-restore)) and keep at least one device synced.
 - **Serve old data.** The server could show an older head. Your devices would see that as a remote rollback. The mass-change guard stops a sync that would delete or overwrite many files.
 - **Change blobs.** Any change fails authentication when a device decrypts, and the sync stops with an error. Nothing is written.
-- **Swap blobs.** The blob ID is inside the authenticated header and is recomputed after decrypting, so a swap is caught.
+- **Swap blobs.** Each blob's key comes from its ID, and the ID is in the authenticated data, so a blob served under another ID fails to decrypt. The ID is also recomputed after decrypting.
 - **Guess weak passphrases** offline from the vault config.
+- **Record traffic for a future quantum computer.** The format itself is symmetric, with 256-bit keys, so it keeps about 128-bit strength. TLS key exchange is the weak part: a recording could later expose device tokens and ciphertext, not your notes. See Security notes in [FORMAT.md](FORMAT.md).
 
 ## What a proxy in front can see
 

@@ -94,7 +94,7 @@ export async function applyWrites(
     let curIds: string[] | null = null;
     if (st) {
       cur = await ctx.fs.read(raw);
-      curIds = fileBlobIds(ctx.keys.idKey, cur, ctx.config.chunkSize);
+      curIds = await fileBlobIds(ctx.keys.idKey, cur, ctx.config.chunkSize);
     }
     const target = w.entry;
     if (target ? sameIds(curIds, target.b) : curIds === null) return; // already done

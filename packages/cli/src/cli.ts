@@ -10,7 +10,8 @@ import {
   toHex, unlockVault, type Fs, type SyncEvent, type Transport, type UnlockedVault, type VaultKeys,
 } from "@yase/core";
 import { HttpTransport, redeemInvite } from "@yase/server";
-import { setupLink, terminalQr } from "@yase/server/src/cli";
+import { setupLink } from "@yase/server/src/term";
+import { terminalQr } from "@yase/server/src/qr";
 import { FileStateStore, NodeFs, STATE_DIR, atomicWrite } from "./nodefs";
 
 const VERSION = "0.1.0";

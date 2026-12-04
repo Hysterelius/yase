@@ -1,7 +1,7 @@
 // HTTP layer: auth, rate limit, routing, logs. Handlers do no storage work themselves.
 
 import { isIP } from "node:net";
-import { isBlobId, isCommitId } from "@yase/core";
+import { isBlobId, isCommitId } from "@yase/core/src/format/header";
 import * as admin from "./admin";
 import { blobPath, hasBlob, missingBlobs, putBlob } from "./blobs";
 import { setupChecks, statusPage } from "./checks";
@@ -27,6 +27,7 @@ export const STRIKES = { burst: 20, perSec: 1 / 30 };
 /** Thrown for anything a stranger shouldn't learn exists. Answered with an empty 404, like a bare web server. */
 const HIDDEN = new HttpError(404, "");
 const hidden = () => new Response(null, { status: 404 });
+const isLoopback = (ip: string | undefined) => !!ip && (ip === "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127."));
 
 /** Client-sent labels are shown in terminals. Keep printable ASCII only, so they can't carry escape codes. */
 export const printable = (s: string) => s.replace(/[^\x20-\x7e]/g, "");
@@ -239,6 +240,10 @@ export function createHandler(ctx: Ctx) {
   const handler = async (req: Request, socketIp?: string): Promise<Response> => {
     const t0 = performance.now();
     const url = new URL(req.url);
+    // Health check from this machine (the Docker HEALTHCHECK): no log line, no strike, nothing for anyone else.
+    // A proxy on this machine also connects from loopback, so a request carrying proxy headers doesn't count.
+    if (url.pathname === "/healthz" && isLoopback(socketIp) && !req.headers.has("x-forwarded-for") && !req.headers.has("cf-connecting-ip"))
+      return new Response(null, { status: 204 });
     const info = { deviceId: null as string | null, bytes: 0 };
     const ip = clientIp(req, socketIp);
     const out = struckOut(ip);

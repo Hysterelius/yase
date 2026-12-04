@@ -220,7 +220,7 @@ export class SyncEngine {
       getFile: (e) => this.getFile(run, e, true),
       readLocal: async (path, l) => {
         const data = await ctx.fs.read(l.raw);
-        if (!sameIds(fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize), l.b)) throw new FileChangedError(`${path} changed during the sync`);
+        if (!sameIds(await fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize), l.b)) throw new FileChangedError(`${path} changed during the sync`);
         return data;
       },
       inline: run.inline,
@@ -360,7 +360,7 @@ export class SyncEngine {
       const data = await ctx.fs.read(raw);
       const chunks = chunkFile(data, ctx.config.chunkSize);
       // The whole file must still be what we scanned, or the manifest would point at the wrong blobs.
-      if (!sameIds(fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize), f.ids)) throw new FileChangedError(`${raw} changed during the sync`);
+      if (!sameIds(await fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize), f.ids)) throw new FileChangedError(`${raw} changed during the sync`);
       for (const [index, id] of f.wanted) {
         const sealed = await sealBlob(ctx.keys, BlobKind.File, chunks[index]!, [], random);
         if (sealed.id !== id) throw new FileChangedError(`${raw} changed during the sync`);

@@ -17,6 +17,10 @@ yase syncs one person's Obsidian vault across devices, end-to-end encrypted. Thi
 - [Backups and restore](Backups-and-restore): backups, restores, pruning and a lost passphrase.
 - [Troubleshooting](Troubleshooting): the status page, bots, and common mix-ups.
 
+## Before you choose
+
+- [Comparison](Comparison): yase next to Obsidian Sync, LiveSync, Remotely Save, Obsidian Git, Syncthing and cloud drives.
+
 ## Other docs in the repo
 
 - [FORMAT.md](https://github.com/Hysterelius/yase/blob/main/docs/FORMAT.md): the wire and storage format.

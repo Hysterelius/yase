@@ -12,3 +12,7 @@
 - [Settings](Settings)
 - [Backups and restore](Backups-and-restore)
 - [Troubleshooting](Troubleshooting)
+
+**About**
+
+- [Comparison](Comparison)

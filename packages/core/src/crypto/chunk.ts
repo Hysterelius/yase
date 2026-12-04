@@ -10,6 +10,8 @@ export function chunkFile(data: Uint8Array, chunkSize: number): Uint8Array[] {
 }
 
 /** Data blob IDs for a file, without encrypting. This is what a scan stores. */
-export function fileBlobIds(idKey: Uint8Array, data: Uint8Array, chunkSize: number): BlobId[] {
-  return chunkFile(data, chunkSize).map((c) => blobId(idKey, BlobKind.File, c));
+export async function fileBlobIds(idKey: Uint8Array, data: Uint8Array, chunkSize: number): Promise<BlobId[]> {
+  const out: BlobId[] = [];
+  for (const c of chunkFile(data, chunkSize)) out.push(await blobId(idKey, BlobKind.File, c));
+  return out;
 }

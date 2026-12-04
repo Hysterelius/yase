@@ -3,11 +3,11 @@
 import { fromUtf8, utf8, type RandomBytes } from "../bytes";
 import { openBlob, sealBlob, sortUnique } from "../crypto/blob";
 import type { VaultKeys } from "../crypto/keys";
-import { hmacSha256 } from "../crypto/primitives";
+import { hmacSha512 } from "../crypto/primitives";
 import { ManifestError } from "../errors";
 import { canonicalJson } from "../format/canonical";
 import { deflateRaw } from "../format/deflate";
-import { isBlobId, isCommitId } from "../format/header";
+import { isCommitId } from "../format/header";
 import { isSafePath } from "../paths/paths";
 import { BlobKind, type BlobId, type CommitId, type FileEntry, type Manifest, type RootDoc, type ShardDoc, type VaultPath } from "../types";
 
@@ -15,9 +15,9 @@ const SHARD_LABEL = utf8("yase v1 shard");
 
 export type ShardNumber = number;
 
-/** HMAC-SHA256(shardKey, "yase v1 shard" || path)[0]. Path must already be NFC. */
+/** HMAC-SHA-512(shardKey, "yase v1 shard" || path)[0]. Path must already be NFC. */
 export function shardOf(shardKey: Uint8Array, path: VaultPath): ShardNumber {
-  return hmacSha256(shardKey, SHARD_LABEL, utf8(path))[0]!;
+  return hmacSha512(shardKey, SHARD_LABEL, utf8(path))[0]!;
 }
 
 export interface RootMeta {
@@ -45,21 +45,25 @@ export function groupByShard(shardKey: Uint8Array, manifest: Manifest): Map<Shar
   return out;
 }
 
-function shardDoc(files: Map<VaultPath, FileEntry>): ShardDoc {
-  // Null prototype so a file named "__proto__" is an ordinary key.
-  const doc: ShardDoc = { v: 1, files: Object.create(null) as Record<VaultPath, FileEntry> };
-  for (const [p, e] of files) doc.files[p] = { b: [...e.b], s: e.s, m: e.m };
-  return doc;
+/** Stored form of a shard entry: data blobs as indexes into the header refs. */
+interface StoredEntry {
+  b: number[];
+  m: number;
+  s: number;
 }
 
-/** Encode one shard's files into a shard blob. */
+/** Encode one shard's files into a shard blob. Refs are sorted and unique; entries point into them by index. */
 export async function encodeShard(
   keys: VaultKeys,
   files: Map<VaultPath, FileEntry>,
   random?: RandomBytes,
 ): Promise<{ id: BlobId; bytes: Uint8Array }> {
-  const json = utf8(canonicalJson(shardDoc(files)));
   const refs = sortUnique([...files.values()].flatMap((e) => e.b));
+  const index = new Map(refs.map((r, i) => [r, i]));
+  // Null prototype so a file named "__proto__" is an ordinary key.
+  const stored = Object.create(null) as Record<VaultPath, StoredEntry>;
+  for (const [p, e] of files) stored[p] = { b: e.b.map((id) => index.get(id)!), m: e.m, s: e.s };
+  const json = utf8(canonicalJson({ v: 1, files: stored }));
   return sealBlob(keys, BlobKind.Shard, await deflateRaw(json), refs, random, json);
 }
 
@@ -70,9 +74,11 @@ export async function encodeRoot(
   random?: RandomBytes,
 ): Promise<{ id: BlobId; root: RootDoc; bytes: Uint8Array }> {
   const root: RootDoc = { v: 1, parent: meta.parent, device: meta.device, time: meta.time, shards: {} };
-  for (const n of [...shards.keys()].sort((a, b) => a - b)) root.shards[String(n)] = shards.get(n)!;
-  const json = utf8(canonicalJson(root));
-  const sealed = await sealBlob(keys, BlobKind.Root, await deflateRaw(json), sortUnique(Object.values(root.shards)), random, json);
+  const numbers = [...shards.keys()].sort((a, b) => a - b);
+  for (const n of numbers) root.shards[String(n)] = shards.get(n)!;
+  // Stored form: refs in shard-number order, and "s" lists the shard numbers in the same order.
+  const json = utf8(canonicalJson({ v: 1, parent: meta.parent, device: meta.device, time: meta.time, s: numbers }));
+  const sealed = await sealBlob(keys, BlobKind.Root, await deflateRaw(json), numbers.map((n) => shards.get(n)!), random, json);
   return { ...sealed, root };
 }
 
@@ -94,8 +100,8 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-async function openDoc(keys: VaultKeys, bytes: Uint8Array, kind: BlobKind, expectedId?: BlobId): Promise<unknown> {
-  const blob = await openBlob(keys, bytes, expectedId);
+async function openDoc(keys: VaultKeys, bytes: Uint8Array, kind: BlobKind, id: BlobId): Promise<{ json: unknown; refs: BlobId[] }> {
+  const blob = await openBlob(keys, bytes, id);
   if (blob.kind !== kind) throw new ManifestError(`expected blob kind ${kind}, got ${blob.kind}`);
   let json: unknown;
   try {
@@ -103,36 +109,40 @@ async function openDoc(keys: VaultKeys, bytes: Uint8Array, kind: BlobKind, expec
   } catch (e) {
     throw new ManifestError(`document is not valid: ${(e as Error).message}`);
   }
-  return json;
+  return { json, refs: blob.refs };
 }
 
+const isIndex = (x: unknown, n: number): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0 && x < n;
+
 /** Decode and validate a root blob. */
-export async function decodeRoot(keys: VaultKeys, bytes: Uint8Array, expectedId?: BlobId): Promise<RootDoc> {
-  const j = await openDoc(keys, bytes, BlobKind.Root, expectedId);
+export async function decodeRoot(keys: VaultKeys, bytes: Uint8Array, id: BlobId): Promise<RootDoc> {
+  const { json: j, refs } = await openDoc(keys, bytes, BlobKind.Root, id);
   if (!isObj(j) || j.v !== 1) throw new ManifestError("bad root document");
   if (!(j.parent === null || (typeof j.parent === "string" && isCommitId(j.parent)))) throw new ManifestError("bad parent");
-  if (typeof j.device !== "string" || typeof j.time !== "number" || !isObj(j.shards)) throw new ManifestError("bad root document");
+  if (typeof j.device !== "string" || typeof j.time !== "number" || !Array.isArray(j.s)) throw new ManifestError("bad root document");
+  if (j.s.length !== refs.length) throw new ManifestError("root shard list does not match its refs");
   const shards: Record<string, BlobId> = {};
-  for (const [k, v] of Object.entries(j.shards)) {
-    if (!/^(0|[1-9]\d{0,2})$/.test(k) || Number(k) > 255) throw new ManifestError("bad shard number");
-    if (typeof v !== "string" || !isBlobId(v)) throw new ManifestError("bad shard ID");
-    shards[k] = v;
-  }
+  let prev = -1;
+  j.s.forEach((n: unknown, i) => {
+    if (!isIndex(n, 256) || n <= prev) throw new ManifestError("bad shard number");
+    prev = n;
+    shards[String(n)] = refs[i]!;
+  });
   return { v: 1, parent: j.parent, device: j.device, time: j.time, shards };
 }
 
 /** Decode and validate a shard blob. If `shardNo` is given, each path must belong to it. */
-export async function decodeShard(keys: VaultKeys, bytes: Uint8Array, expectedId?: BlobId, shardNo?: ShardNumber): Promise<ShardDoc> {
-  const j = await openDoc(keys, bytes, BlobKind.Shard, expectedId);
+export async function decodeShard(keys: VaultKeys, bytes: Uint8Array, id: BlobId, shardNo?: ShardNumber): Promise<ShardDoc> {
+  const { json: j, refs } = await openDoc(keys, bytes, BlobKind.Shard, id);
   if (!isObj(j) || j.v !== 1 || !isObj(j.files)) throw new ManifestError("bad shard document");
   const files = Object.create(null) as Record<VaultPath, FileEntry>;
   for (const [path, e] of Object.entries(j.files)) {
     if (!isSafePath(path)) throw new ManifestError("unsafe path in shard");
     if (shardNo !== undefined && shardOf(keys.shardKey, path) !== shardNo) throw new ManifestError("path is in the wrong shard");
-    if (!isObj(e) || !Array.isArray(e.b) || !e.b.every((x) => typeof x === "string" && isBlobId(x))) throw new ManifestError("bad file entry");
+    if (!isObj(e) || !Array.isArray(e.b) || !e.b.every((x) => isIndex(x, refs.length))) throw new ManifestError("bad file entry");
     const nat = (x: unknown) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
     if (!nat(e.s) || !nat(e.m)) throw new ManifestError("bad file entry");
-    files[path] = { b: e.b as string[], s: e.s as number, m: e.m as number };
+    files[path] = { b: (e.b as number[]).map((i) => refs[i]!), s: e.s as number, m: e.m as number };
   }
   return { v: 1, files };
 }

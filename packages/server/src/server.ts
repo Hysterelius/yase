@@ -34,14 +34,29 @@ export function createServer(opts: Options): Server {
     db: ctx.db,
     scheduleGc: (hour) => void stops.push(scheduleGc(ctx, hour)),
     listen: (port, hostname = "0.0.0.0", tls) => {
+      // Idle should cost nothing. Startup and each burst of requests leave garbage, and the engine keeps
+      // waking to collect it. One full collection 30 s after start or after the last request lets the
+      // process sleep. Measured: 0 CPU ticks over 30 s once settled. No timer runs while idle.
+      let settle: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        if (settle) settle.refresh();
+        else (settle = setTimeout(() => Bun.gc(true), 30_000)).unref();
+      };
+      arm();
       const s = Bun.serve({
         port,
         hostname,
         maxRequestBodySize: ctx.maxBlobBytes + 1024,
         ...(tls ? { tls: { cert: tls.cert, key: tls.key }, http2: true, http3: tls.http3 } : {}),
-        fetch: (req, srv) => fetch(req, srv.requestIP(req)?.address),
+        fetch: (req, srv) => {
+          arm();
+          return fetch(req, srv.requestIP(req)?.address);
+        },
       });
-      stops.push(() => void s.stop(true));
+      stops.push(() => {
+        clearTimeout(settle);
+        void s.stop(true);
+      });
       return s;
     },
     stop: () => {

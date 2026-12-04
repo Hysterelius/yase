@@ -1,6 +1,8 @@
 // Commit: compare-and-swap on the head, then check that everything reachable exists.
 
-import { BlobKind, isBlobId, isCommitId } from "@yase/core";
+// The header module only: the server never loads the sync engine, merge or crypto, which keeps idle memory low.
+import { isBlobId, isCommitId } from "@yase/core/src/format/header";
+import { BlobKind } from "@yase/core/src/types";
 import { HttpError, audit, closure, get, head, run, type Ctx } from "./db";
 
 export type CommitOutcome =

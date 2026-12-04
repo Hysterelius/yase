@@ -9,7 +9,7 @@ git clone https://github.com/Hysterelius/yase.git && cd yase
 cp deploy/.env.example deploy/.env   # then set YASE_PUBLIC_URL and TRUST_PROXY in it
 mkdir -p deploy/data && sudo chown 1000:1000 deploy/data
 docker compose -f deploy/compose.yaml up -d
-docker compose -f deploy/compose.yaml exec yase bun packages/server/src/cli.ts vault create notes
+docker compose -f deploy/compose.yaml exec yase yase-server vault create notes
 ```
 
 Scan the QR code it prints with your phone. Then open `https://<your address>/status-internal` to check the setup.

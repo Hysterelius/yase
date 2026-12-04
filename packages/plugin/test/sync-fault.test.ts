@@ -2,7 +2,8 @@
 // call (a crashed write leaves a torn file), restart, and check the devices converge with no lost edit.
 
 import { afterEach, expect, test } from "bun:test";
-import { SyncEngine, allCommits, fileBlobIds, fsck, initVault, loadManifest, type Transport, type VaultConfig, type VaultKeys } from "@yase/core";
+import { SyncEngine, allCommits, fsck, initVault, loadManifest, type Transport, type VaultConfig, type VaultKeys } from "@yase/core";
+import { syncFileIds } from "@yase/core/test/helpers";
 import { HttpTransport, redeemInvite } from "../../server/src/client";
 import { AdapterStateStore, VaultFs } from "../src/fs";
 import { AdapterFault, Crash, FakeAdapter } from "./fake-adapter";
@@ -46,7 +47,7 @@ async function makeWorld(): Promise<World> {
   return { srv, keys: init.keys, config: init.config, devs, now: Date.UTC(2026, 10, 24, 12), versions: new Set() };
 }
 
-const key = (w: World, data: Uint8Array) => fileBlobIds(w.keys.idKey, data, w.config.chunkSize).join(",");
+const key = (w: World, data: Uint8Array) => syncFileIds(w.keys.idKey, data, w.config.chunkSize);
 
 async function sync(w: World, d: Dev, fault?: AdapterFault): Promise<void> {
   w.now += 60_000;

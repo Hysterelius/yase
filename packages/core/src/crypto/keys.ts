@@ -12,7 +12,7 @@ import {
 import { NONCE_LEN, fromHex, toHex } from "../format/header";
 import { FORMAT_VERSION, type KdfParams, type VaultConfig } from "../types";
 import { decodeBase32, encodeBase32 } from "./base32";
-import { aeadDecrypt, aeadEncrypt, argon2id, hkdfSha256, hmacSha256 } from "./primitives";
+import { aeadDecrypt, aeadEncrypt, argon2id, hkdfSha512, hmacSha512 } from "./primitives";
 
 export const DEFAULT_KDF = { m: 65536, t: 3, p: 1 } as const;
 export const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
@@ -52,15 +52,15 @@ export function deriveKeys(masterKey: Uint8Array, vaultId: string): VaultKeys {
   const salt = fromHex(vaultId);
   return {
     masterKey,
-    encKey: hkdfSha256(masterKey, salt, "yase v1 enc"),
-    idKey: hkdfSha256(masterKey, salt, "yase v1 id"),
-    shardKey: hkdfSha256(masterKey, salt, "yase v1 shard"),
-    checkKey: hkdfSha256(masterKey, salt, "yase v1 check"),
+    encKey: hkdfSha512(masterKey, salt, "yase v1 enc"),
+    idKey: hkdfSha512(masterKey, salt, "yase v1 id"),
+    shardKey: hkdfSha512(masterKey, salt, "yase v1 shard"),
+    checkKey: hkdfSha512(masterKey, salt, "yase v1 check"),
   };
 }
 
 export function checkValue(checkKey: Uint8Array): string {
-  return toHex(hmacSha256(checkKey, utf8(CHECK_LABEL)).subarray(0, 16));
+  return toHex(hmacSha512(checkKey, utf8(CHECK_LABEL)).subarray(0, 16));
 }
 
 async function wrap(key: Uint8Array, vaultId: string, masterKey: Uint8Array, random: RandomBytes): Promise<string> {

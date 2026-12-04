@@ -15,7 +15,7 @@ import {
   decodeShard,
   deflateRaw,
   encodeManifest,
-  fileBlobIds,
+  chunkFile,
   inflateRaw,
   loadManifest,
   isSafePath,
@@ -29,6 +29,7 @@ import {
   type Manifest,
   type VaultKeys,
 } from "../src";
+import { hmacSha512 } from "../src/crypto/primitives";
 import { FAST_KDF, fcParams } from "./helpers";
 
 let keys: VaultKeys;
@@ -39,8 +40,11 @@ beforeAll(async () => {
 const meta = { parent: null, device: "test", time: 1764000000000 };
 const id = (n: number) => toHex(new Uint8Array(32).fill(n));
 
+/** File blob ID, worked out synchronously the same way blobId does (kind 1, no refs). */
+const fileId = (c: Uint8Array) => toHex(hmacSha512(keys.idKey, new TextEncoder().encode("yase v1 blob"), new Uint8Array([BlobKind.File, 0]), c).subarray(0, 32));
+
 function entryFor(data: Uint8Array, m = 5): FileEntry {
-  return { b: fileBlobIds(keys.idKey, data, 4), s: data.length, m };
+  return { b: chunkFile(data, 4).map(fileId), s: data.length, m };
 }
 
 function store(blobs: Map<string, Uint8Array>) {
@@ -93,12 +97,13 @@ test("round trip with property test: unicode, dotfiles, empty and chunked files"
       expect(loaded.root.parent).toBeNull();
       // Reading all shards touches the root and exactly the shards listed.
       expect(new Set(s.fetched)).toEqual(new Set([enc.rootId, ...Object.values(enc.root.shards)]));
-      // Each blob in the result is the right kind, with sorted unique refs.
-      for (const [bid, bytes] of enc.blobs) {
+      // Shard refs are sorted and unique. Root refs are the shards in shard-number order.
+      for (const [, bytes] of enc.blobs) {
         const h = parseHeader(bytes);
-        expect(h.id).toBe(bid);
-        expect(h.refs).toEqual([...new Set(h.refs)].sort());
-        if (h.kind === BlobKind.Root) expect(h.refs).toEqual([...new Set(Object.values(enc.root.shards))].sort());
+        if (h.kind === BlobKind.Root) {
+          const numbers = Object.keys(enc.root.shards).map(Number).sort((a, b) => a - b);
+          expect(h.refs).toEqual(numbers.map((n) => enc.root.shards[String(n)]!));
+        } else expect(h.refs).toEqual([...new Set(h.refs)].sort());
       }
     }),
     fcParams(60),
@@ -119,7 +124,8 @@ test("shard refs are exactly the data blobs it uses; root refs are the shards", 
   for (const sid of Object.values(enc.root.shards)) for (const r of parseHeader(enc.blobs.get(sid)!).refs) fromShards.add(r);
   expect(fromShards).toEqual(data);
   expect(m.get("empty.md")!.b).toEqual([]);
-  expect(parseHeader(enc.blobs.get(enc.rootId)!).refs).toEqual([...new Set(Object.values(enc.root.shards))].sort());
+  const numbers = Object.keys(enc.root.shards).map(Number).sort((a, b) => a - b);
+  expect(parseHeader(enc.blobs.get(enc.rootId)!).refs).toEqual(numbers.map((n) => enc.root.shards[String(n)]!));
   // Empty manifest: a root with no shards and no refs.
   const none = await encodeManifest(keys, new Map(), meta);
   expect(none.blobs.size).toBe(1);
@@ -188,25 +194,40 @@ test("loadManifest rejects a swapped blob and tampered bytes", async () => {
   const flipped = enc.blobs.get(shardId)!.slice();
   flipped[flipped.length - 1]! ^= 1;
   await expect(loadManifest(keys, enc.rootId, async (i) => (i === shardId ? flipped : enc.blobs.get(i)!))).rejects.toBeInstanceOf(BlobTamperedError);
-  await expect(decodeRoot(keys, enc.blobs.get(shardId)!)).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, enc.blobs.get(enc.rootId)!)).rejects.toBeInstanceOf(ManifestError);
+  await expect(decodeRoot(keys, enc.blobs.get(shardId)!, shardId)).rejects.toBeInstanceOf(ManifestError);
+  await expect(decodeShard(keys, enc.blobs.get(enc.rootId)!, enc.rootId)).rejects.toBeInstanceOf(ManifestError);
 });
 
 test("decode rejects malformed documents even when they are validly sealed", async () => {
-  const seal = async (kind: BlobKind, doc: unknown) => {
+  const seal = async (kind: BlobKind, doc: unknown, refs: string[] = []) => {
     const json = new TextEncoder().encode(JSON.stringify(doc));
-    return (await sealBlob(keys, kind, await deflateRaw(json), [], undefined, json)).bytes;
+    return sealBlob(keys, kind, await deflateRaw(json), refs, undefined, json);
   };
-  const good = { b: [id(1)], s: 1, m: 1 };
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 1, files: { "../x": good } }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 1, files: { "/x": good } }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 1, files: { x: { ...good, b: ["zz"] } } }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 1, files: { x: { ...good, s: -1 } } }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 2, files: {} }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeShard(keys, await seal(BlobKind.Shard, { v: 1, files: { x: good } }), undefined, (shardOf(keys.shardKey, "x") + 1) % 256)).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeRoot(keys, await seal(BlobKind.Root, { v: 1, parent: null, device: "d", time: 1, shards: { "256": id(1) } }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeRoot(keys, await seal(BlobKind.Root, { v: 1, parent: "nope", device: "d", time: 1, shards: {} }))).rejects.toBeInstanceOf(ManifestError);
-  await expect(decodeRoot(keys, (await sealBlob(keys, BlobKind.Root, new Uint8Array([1, 2, 3]))).bytes)).rejects.toBeInstanceOf(ManifestError);
+  const shard = async (doc: unknown, refs = [id(1)], n?: number) => {
+    const s = await seal(BlobKind.Shard, doc, refs);
+    return decodeShard(keys, s.bytes, s.id, n);
+  };
+  const root = async (doc: unknown, refs: string[] = []) => {
+    const s = await seal(BlobKind.Root, doc, refs);
+    return decodeRoot(keys, s.bytes, s.id);
+  };
+  const good = { b: [0], s: 1, m: 1 };
+  expect((await shard({ v: 1, files: { x: good } })).files.x).toEqual({ b: [id(1)], s: 1, m: 1 });
+  await expect(shard({ v: 1, files: { "../x": good } })).rejects.toBeInstanceOf(ManifestError);
+  await expect(shard({ v: 1, files: { "/x": good } })).rejects.toBeInstanceOf(ManifestError);
+  await expect(shard({ v: 1, files: { x: { ...good, b: [1] } } })).rejects.toBeInstanceOf(ManifestError); // index past the refs
+  await expect(shard({ v: 1, files: { x: { ...good, b: [id(1)] } } })).rejects.toBeInstanceOf(ManifestError); // hex, not an index
+  await expect(shard({ v: 1, files: { x: { ...good, s: -1 } } })).rejects.toBeInstanceOf(ManifestError);
+  await expect(shard({ v: 2, files: {} })).rejects.toBeInstanceOf(ManifestError);
+  await expect(shard({ v: 1, files: { x: good } }, [id(1)], (shardOf(keys.shardKey, "x") + 1) % 256)).rejects.toBeInstanceOf(ManifestError);
+  const r = { v: 1, parent: null, device: "d", time: 1 };
+  expect((await root({ ...r, s: [3, 7] }, [id(1), id(2)])).shards).toEqual({ "3": id(1), "7": id(2) });
+  await expect(root({ ...r, s: [256] }, [id(1)])).rejects.toBeInstanceOf(ManifestError);
+  await expect(root({ ...r, s: [7, 3] }, [id(1), id(2)])).rejects.toBeInstanceOf(ManifestError); // not ascending
+  await expect(root({ ...r, s: [3] }, [id(1), id(2)])).rejects.toBeInstanceOf(ManifestError); // fewer numbers than refs
+  await expect(root({ ...r, parent: "nope", s: [] })).rejects.toBeInstanceOf(ManifestError);
+  const junk = await sealBlob(keys, BlobKind.Root, new Uint8Array([1, 2, 3]));
+  await expect(decodeRoot(keys, junk.bytes, junk.id)).rejects.toBeInstanceOf(ManifestError);
 });
 
 test("a file called __proto__ survives the round trip", async () => {
@@ -214,7 +235,7 @@ test("a file called __proto__ survives the round trip", async () => {
   const enc = await encodeManifest(keys, m, meta);
   const loaded = await loadManifest(keys, enc.rootId, async (i) => enc.blobs.get(i)!);
   expect(loaded.manifest.get("__proto__")).toEqual(m.get("__proto__")!);
-  expect((await openBlob(keys, enc.blobs.get(enc.rootId)!)).kind).toBe(BlobKind.Root);
+  expect((await openBlob(keys, enc.blobs.get(enc.rootId)!, enc.rootId)).kind).toBe(BlobKind.Root);
 });
 
 /** A valid raw deflate stream made of stored (uncompressed) blocks, built by hand. */
@@ -232,10 +253,11 @@ function storedDeflate(data: Uint8Array): Uint8Array {
 test("different deflate outputs of the same JSON give the same blob ID, and both decode", async () => {
   const files = new Map([["a.md", entryFor(new TextEncoder().encode("hello there"))]]);
   const viaStream = await encodeShard(keys, files);
-  const json = new TextEncoder().encode(canonicalJson({ v: 1, files: { "a.md": files.get("a.md") } }));
+  const refs = sortedRefs(files);
+  const json = new TextEncoder().encode(canonicalJson({ v: 1, files: { "a.md": { ...files.get("a.md")!, b: files.get("a.md")!.b.map((x) => refs.indexOf(x)) } } }));
   const stored = storedDeflate(json);
   expect(await deflateRaw(json)).not.toEqual(stored);
-  const viaStored = await sealBlob(keys, BlobKind.Shard, stored, sortedRefs(files), undefined, json);
+  const viaStored = await sealBlob(keys, BlobKind.Shard, stored, refs, undefined, json);
   expect(viaStored.id).toBe(viaStream.id);
   expect(viaStored.bytes).not.toEqual(viaStream.bytes);
   const a = await decodeShard(keys, viaStream.bytes, viaStream.id);
@@ -244,14 +266,17 @@ test("different deflate outputs of the same JSON give the same blob ID, and both
   expect(b.files["a.md"]).toEqual(files.get("a.md")!);
   // The same holds for roots.
   const root = await encodeRoot(keys, meta, new Map([[3, viaStream.id]]));
-  const rjson = new TextEncoder().encode(canonicalJson(root.root));
+  const rjson = new TextEncoder().encode(canonicalJson({ v: 1, parent: meta.parent, device: meta.device, time: meta.time, s: [3] }));
   const rStored = await sealBlob(keys, BlobKind.Root, storedDeflate(rjson), [viaStream.id], undefined, rjson);
   expect(rStored.id).toBe(root.id);
   expect(await decodeRoot(keys, rStored.bytes, root.id)).toEqual(root.root);
-  // A JSON change under the same ID is caught: ID is over the JSON, not the compressed bytes.
+  // A JSON change under the same ID is caught: the ID is over the JSON, not the compressed bytes.
   const other = new TextEncoder().encode(canonicalJson({ v: 1, files: {} }));
-  const wrong = await sealBlob(keys, BlobKind.Shard, storedDeflate(other), [], undefined, json);
-  await expect(decodeShard(keys, wrong.bytes)).rejects.toBeInstanceOf(BlobIdMismatchError);
+  const wrong = await sealBlob(keys, BlobKind.Shard, storedDeflate(other), refs, undefined, json);
+  await expect(decodeShard(keys, wrong.bytes, wrong.id)).rejects.toBeInstanceOf(BlobIdMismatchError);
+  // Same JSON, different refs: different IDs, so the server never confuses them.
+  const otherRefs = await sealBlob(keys, BlobKind.Shard, stored, [id(9)], undefined, json);
+  expect(otherRefs.id).not.toBe(viaStream.id);
 });
 
 function sortedRefs(files: Map<string, FileEntry>): string[] {

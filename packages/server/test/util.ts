@@ -20,8 +20,8 @@ export const randomId = () => toHex(rand(32));
 /** A fake blob: real header, random nonce + "ciphertext". */
 export function fakeBlob(kind: BlobKind, refs: string[] = [], bodyLen = 64, id = randomId()) {
   const sorted = [...new Set(refs)].sort();
-  const header = buildHeader(kind, id, sorted);
-  const bytes = new Uint8Array(header.length + 24 + 16 + bodyLen);
+  const header = buildHeader(kind, sorted);
+  const bytes = new Uint8Array(header.length + 12 + 16 + bodyLen);
   bytes.set(header, 0);
   bytes.set(rand(bytes.length - header.length), header.length);
   return { id, bytes };

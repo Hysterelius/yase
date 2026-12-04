@@ -22,8 +22,10 @@ RUN mkdir -p /data && chown bun:bun /data
 VOLUME /data
 # TCP for HTTP/1.1 and HTTP/2. HTTP/3 (only with TLS) also needs the same port over UDP: publish it with -p 8787:8787/udp, or see deploy/compose.override.yaml.example.
 EXPOSE 8787/tcp
+# `yase-server <command>` works in a shell inside the container: docker compose exec yase sh
+RUN printf '#!/bin/sh\nexec bun /app/packages/server/src/cli.ts "$@"\n' > /usr/local/bin/yase-server && chmod 755 /usr/local/bin/yase-server
 USER bun
-# Any answer below 500 means the server is up. /v1/head answers an empty 404 without a token.
-HEALTHCHECK --interval=60s --timeout=5s CMD ["bun", "-e", "const s = process.env.YASE_TLS_CERT ? 'https' : 'http'; const r = await fetch(`${s}://127.0.0.1:${process.env.PORT}/v1/head`, { tls: { rejectUnauthorized: false } }); process.exit(r.status < 500 ? 0 : 1)"]
-ENTRYPOINT ["bun", "packages/server/src/cli.ts"]
+# /healthz answers 204 to this container only, and isn't logged.
+HEALTHCHECK --interval=60s --timeout=5s CMD ["bun", "-e", "const s = process.env.YASE_TLS_CERT ? 'https' : 'http'; const r = await fetch(`${s}://127.0.0.1:${process.env.PORT}/healthz`, { tls: { rejectUnauthorized: false } }); process.exit(r.status === 204 ? 0 : 1)"]
+ENTRYPOINT ["yase-server"]
 CMD ["serve"]

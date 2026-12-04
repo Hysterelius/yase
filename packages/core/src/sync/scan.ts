@@ -62,7 +62,7 @@ export async function scanLocal(ctx: SyncContext, cache: ScanCacheState, full: b
   }
   await pmap(todo, ctx.concurrency ?? 4, async (t) => {
     const data = await ctx.fs.read(t.raw);
-    const b = fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize);
+    const b = await fileBlobIds(ctx.keys.idKey, data, ctx.config.chunkSize);
     // The size and mtime are from before the read. An edit during the read shows up as a change next time.
     out.files.set(t.path, { b, s: data.length, m: t.mtime, raw: t.raw });
     if (data.length === t.size) out.cache.files[t.path] = { s: t.size, m: t.mtime, b };

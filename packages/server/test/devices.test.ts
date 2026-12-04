@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BlobKind, TransportError, type VaultConfig } from "@yase/core";
 import { HttpTransport, admin, redeemInvite } from "../src";
-import { terminalQr, setupLink, safeText, publicUrlWarnings } from "../src/cli";
+import { setupLink, safeText, publicUrlWarnings } from "../src/cli";
+import { terminalQr } from "../src/qr";
 import { openCtx } from "../src/db";
 import { createHandler } from "../src/http";
-import { BASE, T0, cleanup, fakeBlob, commitId, commitOn, putFile, putTree, setup, type Env } from "./util";
+import { BASE, T0, cleanup, count, fakeBlob, commitId, commitOn, putFile, putTree, setup, type Env } from "./util";
 
 let env: Env;
 afterEach(() => cleanup(env));
@@ -178,4 +179,28 @@ test("publicUrlWarnings flags missing, plain http and odd addresses", () => {
   expect(publicUrlWarnings("http://yase.example.com")[0]).toMatch(/clear/);
   expect(publicUrlWarnings("yase.example.com")[0]).toMatch(/not a URL/);
   expect(publicUrlWarnings("ftp://yase.example.com")[0]).toMatch(/http or https/);
+});
+
+test("vault delete needs the name, removes everything, and is safe to rerun", async () => {
+  env = setup();
+  const { t } = await env.device("phone");
+  await putFile(t);
+  const { existsSync, mkdirSync } = await import("node:fs");
+  const blobDir = join(env.dir, "blobs", env.vault);
+  expect(existsSync(blobDir)).toBe(true);
+  const keep = admin.createVault(env.server.ctx, "keep");
+  expect(admin.listVaults(env.server.ctx).map((v) => v.name).sort()).toEqual(["keep", "test"]);
+  expect(() => admin.deleteVault(env.server.ctx, "test", "nope")).toThrow(/--confirm test/);
+  // A run killed after moving the blobs aside leaves the vault in the database. Rerunning finishes it.
+  mkdirSync(join(env.dir, "blobs", `.deleted-${env.vault}`), { recursive: true });
+  const r = admin.deleteVault(env.server.ctx, env.vault, "test");
+  expect(r).toMatchObject({ name: "test", devices: 1, blobs: 1 });
+  expect(existsSync(blobDir)).toBe(false);
+  expect(existsSync(join(env.dir, "blobs", `.deleted-${env.vault}`))).toBe(false);
+  for (const tbl of ["devices", "commits", "blobs", "audit", "invites", "configs", "heads", "refs", "gc_runs"])
+    expect(count(env, `SELECT COUNT(*) AS n FROM ${tbl} WHERE vault='${env.vault}'`)).toBe(0);
+  expect(count(env, "SELECT COUNT(*) AS n FROM device_ips")).toBe(0);
+  await expect(t.getHead()).rejects.toMatchObject({ status: 401 });
+  expect(admin.listVaults(env.server.ctx).map((v) => v.id)).toEqual([keep]);
+  expect(() => admin.deleteVault(env.server.ctx, "test", "test")).toThrow(/no such vault/);
 });

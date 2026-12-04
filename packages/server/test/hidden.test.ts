@@ -126,3 +126,15 @@ test("rate limits survive the wall clock stepping back", async () => {
     setSystemTime();
   }
 });
+
+test("/healthz answers only local, unproxied requests, and isn't logged", async () => {
+  const lines: string[] = [];
+  env = setup({ log: (l) => lines.push(l) });
+  const h = (ip: string, headers: Record<string, string> = {}) => env!.server.fetch(new Request(`${BASE}/healthz`, { headers }), ip);
+  expect((await h("127.0.0.1")).status).toBe(204);
+  expect((await h("::1")).status).toBe(204);
+  expect(lines).toEqual([]);
+  expect((await h("203.0.113.5")).status).toBe(404);
+  expect((await h("127.0.0.1", { "cf-connecting-ip": "203.0.113.5" })).status).toBe(404);
+  expect((await h("127.0.0.1", { "x-forwarded-for": "203.0.113.5" })).status).toBe(404);
+});

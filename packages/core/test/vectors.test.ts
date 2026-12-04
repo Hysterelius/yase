@@ -3,28 +3,40 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { expect, test } from "bun:test";
 import { decodeBase32, encodeBase32, formatRecoveryKey, parseRecoveryKey, RecoveryKeyFormatError } from "../src";
-import { aeadDecrypt, aeadEncrypt, argon2id, hmacSha256 } from "../src/crypto/primitives";
+import { aeadDecrypt, aeadEncrypt, argon2id, hkdfSha512, hmacSha512 } from "../src/crypto/primitives";
 import { hex, unhex } from "./helpers";
 
 const enc = new TextEncoder();
 
-test("HKDF-SHA256, RFC 5869 test case 1", () => {
+test("HKDF (noble), RFC 5869 test case 1 with SHA-256", () => {
   const okm = hkdf(sha256, new Uint8Array(22).fill(0x0b), unhex("000102030405060708090a0b0c"), unhex("f0f1f2f3f4f5f6f7f8f9"), 42);
   expect(hex(okm)).toBe("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
 });
 
-test("HMAC-SHA256, RFC 4231 test cases 1 and 2", () => {
-  expect(hex(hmacSha256(new Uint8Array(20).fill(0x0b), enc.encode("Hi There")))).toBe(
-    "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+test("HKDF-SHA-512 agrees with WebCrypto", async () => {
+  const ikm = new Uint8Array(22).fill(0x0b) as Uint8Array<ArrayBuffer>;
+  const salt = unhex("000102030405060708090a0b0c") as Uint8Array<ArrayBuffer>;
+  const info = unhex("f0f1f2f3f4f5f6f7f8f9") as Uint8Array<ArrayBuffer>;
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const web = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-512", salt, info }, k, 42 * 8));
+  expect(hex(hkdfSha512(ikm, salt, info, 42))).toBe(hex(web));
+  // Empty salt, as the per-blob key uses.
+  const web0 = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-512", salt: new Uint8Array(0), info }, k, 256));
+  expect(hex(hkdfSha512(ikm, new Uint8Array(0), info))).toBe(hex(web0));
+});
+
+test("HMAC-SHA-512, RFC 4231 test cases 1 and 2", () => {
+  expect(hex(hmacSha512(new Uint8Array(20).fill(0x0b), enc.encode("Hi There")))).toBe(
+    "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
   );
-  expect(hex(hmacSha256(enc.encode("Jefe"), enc.encode("what do ya want for nothing?")))).toBe(
-    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+  expect(hex(hmacSha512(enc.encode("Jefe"), enc.encode("what do ya want for nothing?")))).toBe(
+    "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
   );
 });
 
 test("HMAC with several parts equals HMAC of the concatenation", () => {
   const k = enc.encode("key");
-  expect(hex(hmacSha256(k, enc.encode("ab"), enc.encode("cd")))).toBe(hex(hmacSha256(k, enc.encode("abcd"))));
+  expect(hex(hmacSha512(k, enc.encode("ab"), enc.encode("cd")))).toBe(hex(hmacSha512(k, enc.encode("abcd"))));
 });
 
 test("AES-256-GCM, McGrew and Viega test case 16 (256-bit key, with AAD)", async () => {

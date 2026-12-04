@@ -1,4 +1,5 @@
-import type { RandomBytes } from "../src";
+import { BlobKind, chunkFile, toHex, type RandomBytes } from "../src";
+import { hmacSha512 } from "../src/crypto/primitives";
 
 /** Light Argon2 settings so tests stay fast. */
 export const FAST_KDF = { m: 8, t: 1, p: 1 } as const;
@@ -25,4 +26,13 @@ export function hex(b: Uint8Array): string {
 
 export function unhex(s: string): Uint8Array {
   return new Uint8Array((s.match(/../g) ?? []).map((x) => parseInt(x, 16)));
+}
+
+const BLOB_LABEL = new TextEncoder().encode("yase v1 blob");
+
+/** A file's data blob IDs joined with ",", worked out synchronously the way blobId does (kind 1, no refs). */
+export function syncFileIds(idKey: Uint8Array, data: Uint8Array, chunkSize: number): string {
+  return chunkFile(data, chunkSize)
+    .map((c) => toHex(hmacSha512(idKey, BLOB_LABEL, new Uint8Array([BlobKind.File, 0]), c).subarray(0, 32)))
+    .join(",");
 }
