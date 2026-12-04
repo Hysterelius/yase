@@ -2,6 +2,26 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com) and the project uses [semantic versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-04
+
+### Features
+
+- **server:** `/status-internal` is a plain page that says whether the server is set up right. It shows only pass or fail, never paths, IPs, names or counts
+- **server:** Light bot protection. Requests without a device token get an empty 404, so scanners can't tell yase is there. An IP with 20 failed requests gets only empty 404s, one more try every 30 s. Valid tokens always work
+- **server:** Invite codes are 25 letters and digits, shown in groups of five. Case and spaces don't matter when typed
+- **server:** New device tokens are base64url and new device IDs are cuid2. Old tokens and IDs keep working
+- **deploy:** Set the Docker port once with `YASE_PORT`. Compose publishes TCP only. UDP (HTTP/3) is a commented line
+
+### Fixes
+
+- **server:** `YASE_HOST` set to a URL or domain fails at start with a clear message, not a DNS error
+- **server:** The rate limiter uses a monotonic clock. A wall clock that stepped back could refuse valid devices with 429
+
+### Changes
+
+- **plugin:** Accepts the new invite codes. Update the plugin before adding devices with a 0.2.0 server
+- **docs:** The operations guide moved to the [wiki](https://github.com/Hysterelius/yase/wiki), with pages on updating, Cloudflare hostname mix-ups and troubleshooting
+
 ## [0.1.2] - 2026-11-28
 
 ### Features

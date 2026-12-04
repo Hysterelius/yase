@@ -53,14 +53,15 @@ async function withServer(http3: boolean, f: (base: string) => Promise<void>, op
   }
 }
 const tls = { rejectUnauthorized: false };
+const headers = { authorization: `Bearer ${"0".repeat(64)}` };
 
 test("TLS server answers over HTTP/1.1, HTTP/2 and HTTP/3 and advertises HTTP/3", async () => {
   await withServer(true, async (base) => {
-    const h1 = await fetch(`${base}/v1/head`, { tls, protocol: "http1.1" });
+    const h1 = await fetch(`${base}/v1/head`, { tls, headers, protocol: "http1.1" });
     expect(h1.status).toBe(401);
     expect(h1.headers.get("alt-svc")).toContain("h3=");
     expect(h1.headers.get("cache-control")).toBe("no-store");
-    for (const protocol of ["http2", "http3"] as const) expect((await fetch(`${base}/v1/head`, { tls, protocol })).status).toBe(401);
+    for (const protocol of ["http2", "http3"] as const) expect((await fetch(`${base}/v1/head`, { tls, headers, protocol })).status).toBe(401);
   });
 });
 
@@ -68,7 +69,7 @@ test("with HTTP/3 off there is no Alt-Svc and HTTP/2 still works", async () => {
   await withServer(false, async (base) => {
     const h1 = await fetch(`${base}/v1/head`, { tls, protocol: "http1.1" });
     expect(h1.headers.get("alt-svc")).toBeNull();
-    expect((await fetch(`${base}/v1/head`, { tls, protocol: "http2" })).status).toBe(401);
+    expect((await fetch(`${base}/v1/head`, { tls, headers, protocol: "http2" })).status).toBe(401);
   });
 });
 

@@ -321,7 +321,7 @@ async function cmdInvite(io: Io, a: Args): Promise<number> {
   const { config, token } = loadFolder(resolve(folder));
   const r = await transportFor(io, config.server, token).createInvite(name);
   const link = setupLink(config.server, r.invite);
-  io.out(`invite:  ${r.invite}\nexpires: ${new Date(r.expiresAt).toISOString()} (10 minutes, one use)\nlink:    ${link}\n\n${terminalQr(link)}`);
+  io.out(`invite:  ${r.invite.replace(/(.{5})(?=.)/g, "$1 ")}\nexpires: ${new Date(r.expiresAt).toISOString()} (10 minutes, one use)\nlink:    ${link}\n\n${terminalQr(link)}`);
   return 0;
 }
 

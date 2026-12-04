@@ -15,8 +15,9 @@ export function setupLink(server: string, invite: string): string {
 
 export function parseSetupParams(p: Record<string, string | undefined>): { server: string; invite: string } | null {
   const server = (p.server ?? "").trim().replace(/\/+$/, "");
-  const invite = (p.invite ?? "").trim();
-  if (!server || !/^[0-9a-f]{32}$/i.test(invite)) return null;
+  // Invites are 25 letters and digits. Case and spaces don't matter, since people type them.
+  const invite = (p.invite ?? "").replace(/\s+/g, "");
+  if (!server || !/^[0-9a-z]{25}$/i.test(invite)) return null;
   try {
     const u = new URL(server);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;

@@ -54,6 +54,8 @@ export interface Options {
   retention?: Partial<Retention>;
   /** Receives one JSON line per request. Default: stdout. `false` silences it. */
   log?: ((line: string) => void) | false;
+  /** The address devices use (YASE_PUBLIC_URL). Only the status page reads it. */
+  publicUrl?: string | undefined;
 }
 
 export interface Ctx {
@@ -65,6 +67,7 @@ export interface Ctx {
   rate: { perSec: number; burst: number };
   retention: Retention;
   log: (line: string) => void;
+  publicUrl: string | undefined;
 }
 
 export type TrustProxy = boolean | "cloudflare";
@@ -74,6 +77,7 @@ const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" &
 /** Settings from the environment. Explicit options win. */
 export function optionsFromEnv(env: Record<string, string | undefined>): Partial<Options> {
   return {
+    publicUrl: env.YASE_PUBLIC_URL || undefined,
     trustProxy: env.TRUST_PROXY?.toLowerCase() === "cloudflare" ? "cloudflare" : !!env.TRUST_PROXY,
     maxBlobBytes: num(env.YASE_MAX_BLOB_BYTES, 16 * 1024 * 1024),
     rate: { perSec: num(env.YASE_RATE_PER_SEC, 50), burst: num(env.YASE_RATE_BURST, 200) },
@@ -133,6 +137,7 @@ export function openCtx(opts: Options): Ctx {
     trustProxy: opts.trustProxy ?? env.trustProxy!,
     rate: opts.rate ?? env.rate!,
     retention: { graceMs: 24 * HOUR, ...env.retention!, ...opts.retention } as Retention,
+    publicUrl: "publicUrl" in opts ? opts.publicUrl : env.publicUrl,
     log: opts.log === false ? () => {} : (opts.log ?? ((l) => console.log(l))),
   };
 }
@@ -143,9 +148,7 @@ export const get = <T>(ctx: Ctx, sql: string, ...p: (string | number | null)[]):
   (ctx.db.query(sql).get(...p) as T | null) ?? null;
 export const run = (ctx: Ctx, sql: string, ...p: (string | number | null)[]) => ctx.db.query(sql).run(...p);
 
-export function randomHex(bytes: number): string {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("hex");
-}
+export { randomHex } from "./ids";
 
 export function sha256hex(s: string): string {
   return new Bun.CryptoHasher("sha256").update(s).digest("hex");

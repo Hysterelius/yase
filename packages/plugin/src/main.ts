@@ -354,7 +354,7 @@ export default class YasePlugin extends Plugin implements ViewHost {
   private async setupManually(): Promise<void> {
     const v = await askText(this.app, "Set up with an invite", [
       { name: "Server URL", value: this.settings.serverUrl },
-      { name: "Invite", desc: "The 32-character code from the other device or from yase-server device add." },
+      { name: "Invite", desc: "The 25-character code from the other device or from yase-server device add. Case and spaces don't matter." },
     ], "Set up");
     if (v) await this.setupFromInvite(v[0], v[1]);
   }

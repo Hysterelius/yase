@@ -91,8 +91,9 @@ test("missing, get 404, limits and auth", async () => {
   const res = await env.server.fetch(new Request(`${BASE}/v1/blobs/missing`, { method: "POST", body: JSON.stringify({ ids: tooMany }), headers: { authorization: `Bearer ${token}` } }));
   expect(res.status).toBe(400);
   const noAuth = await env.server.fetch(new Request(`${BASE}/v1/head`));
-  expect(noAuth.status).toBe(401);
-  expect(await noAuth.json()).toHaveProperty("error");
+  // No token at all: an empty 404, so a scanner can't tell yase is here.
+  expect(noAuth.status).toBe(404);
+  expect(await noAuth.text()).toBe("");
   expect((await env.server.fetch(new Request(`${BASE}/v1/head`, { headers: { authorization: "Bearer nope" } }))).status).toBe(401);
 });
 

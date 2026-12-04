@@ -168,7 +168,7 @@ class InviteModal extends Modal {
     const details = contentEl.createEl("details");
     details.createEl("summary", { text: "No camera?" });
     details.createEl("p", { text: "Run the command \"yase: Set up with an invite\" on the new device and enter these:" });
-    details.createEl("pre", { text: `Server: ${this.server}\nInvite: ${this.invite}`, cls: "yase-key" });
+    details.createEl("pre", { text: `Server: ${this.server}\nInvite: ${this.invite.replace(/(.{5})(?=.)/g, "$1 ")}`, cls: "yase-key" });
     new Setting(contentEl).addButton((b) => b.setButtonText("Copy link").onClick(() => void navigator.clipboard?.writeText(this.link))).addButton((b) => b.setButtonText("Done").setCta().onClick(() => this.close()));
   }
   override onClose(): void {

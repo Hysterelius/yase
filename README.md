@@ -19,7 +19,7 @@ It is not live sync. It syncs a few seconds after you stop typing, when you open
 
 ## Get started
 
-1. Run the server from <https://github.com/Hysterelius/yase> with Docker, Bun or Nix. Put it behind Cloudflare, Caddy or Tailscale, or let it do TLS and HTTP/3 itself. [docs/OPERATIONS.md](docs/OPERATIONS.md) covers each, plus backups.
+1. Run the server from <https://github.com/Hysterelius/yase> with Docker, Bun or Nix. Put it behind Cloudflare, Caddy or Tailscale, or let it do TLS and HTTP/3 itself. The [wiki](https://github.com/Hysterelius/yase/wiki) covers each, plus updates and backups.
 2. Make a vault on the server. It prints a one-time invite as a link and a QR code.
 3. Install the plugin through [BRAT](https://github.com/TfTHacker/obsidian42-brat): add `Hysterelius/yase` as a beta plugin.
 4. Scan the QR code with your phone camera, or run "yase: Set up with an invite" on a computer. Choose a passphrase. Write down the recovery key it shows.
@@ -38,7 +38,7 @@ bun packages/cli/src/cli.ts --help
 - [How a sync works](docs/SYNC.md): the steps, what syncs, merging and conflicts.
 - [Wire format](docs/FORMAT.md): blobs, manifests, keys.
 - [Threat model](docs/THREAT-MODEL.md): what the server and an attacker can and can't see.
-- [Running the server](docs/OPERATIONS.md): deploy, backups, restore, lost passphrase.
+- [Running the server](https://github.com/Hysterelius/yase/wiki): install, HTTPS, updates, backups, troubleshooting. Summary in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - [Moving from Self-hosted LiveSync](docs/MIGRATING.md).
 
 ## Build and test

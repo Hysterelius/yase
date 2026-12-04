@@ -2,7 +2,7 @@
 
 The Obsidian plugin for yase. It syncs your vault through your own yase server. Files are encrypted on the device before they leave it.
 
-You need a running yase server first. See [docs/OPERATIONS.md](../../docs/OPERATIONS.md).
+You need a running yase server first. See the [wiki](https://github.com/Hysterelius/yase/wiki).
 
 ## Install through BRAT
 

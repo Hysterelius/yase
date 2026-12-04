@@ -3,6 +3,7 @@
 import type { AuditEvent, DeviceInfo } from "@yase/core";
 import { applyCommit } from "./commit";
 import { HOUR, HttpError, all, audit, events, get, randomHex, run, sha256hex, type Ctx } from "./db";
+import { cuid, newInvite, newToken } from "./ids";
 
 export const INVITE_TTL = 10 * 60_000;
 export const INVITES_PER_HOUR = 5;
@@ -28,21 +29,24 @@ export function createInvite(ctx: Ctx, vault: string, name: string, deviceId: st
     const n = get<{ n: number }>(ctx, "SELECT COUNT(*) AS n FROM audit WHERE vault=? AND device_id=? AND type='invite_created' AND time > ?", vault, deviceId, ctx.clock() - HOUR)!.n;
     if (n >= INVITES_PER_HOUR) throw new HttpError(429, "too many invites, try again later");
   }
-  const invite = randomHex(16);
+  const invite = newInvite();
   const expiresAt = ctx.clock() + INVITE_TTL;
   run(ctx, "INSERT INTO invites (hash, vault, name, expires) VALUES (?,?,?,?)", sha256hex(invite), vault, name.trim(), expiresAt);
   audit(ctx, vault, "invite_created", deviceId, name.trim());
   return { invite, expiresAt };
 }
 
+/** Invite codes are typed by hand: ignore case and stray spaces. */
+const normInvite = (invite: string) => String(invite).replace(/\s+/g, "").toLowerCase();
+
 export function redeemInvite(ctx: Ctx, invite: string, platform: string, version: string): { token: string; deviceId: string; vaultId: string } {
   return ctx.db
     .transaction(() => {
-      const inv = get<{ vault: string; name: string; expires: number; used: number }>(ctx, "SELECT vault, name, expires, used FROM invites WHERE hash=?", sha256hex(String(invite)));
+      const inv = get<{ vault: string; name: string; expires: number; used: number }>(ctx, "SELECT vault, name, expires, used FROM invites WHERE hash=?", sha256hex(normInvite(invite)));
       if (!inv || inv.used || inv.expires < ctx.clock()) throw new HttpError(403, "invite is invalid, used or expired");
-      run(ctx, "UPDATE invites SET used=1 WHERE hash=?", sha256hex(invite));
-      const token = randomHex(32);
-      const deviceId = randomHex(8);
+      run(ctx, "UPDATE invites SET used=1 WHERE hash=?", sha256hex(normInvite(invite)));
+      const token = newToken();
+      const deviceId = cuid();
       run(ctx, "INSERT INTO devices (id, vault, token_hash, name, platform, version, first_seen) VALUES (?,?,?,?,?,?,?)", deviceId, inv.vault, sha256hex(token), inv.name, platform.slice(0, 50), version.slice(0, 50), ctx.clock());
       audit(ctx, inv.vault, "invite_redeemed", deviceId, inv.name);
       audit(ctx, inv.vault, "device_added", deviceId, inv.name);

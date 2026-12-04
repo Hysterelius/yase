@@ -150,6 +150,20 @@ All requests use HTTPS and `Authorization: Bearer <device token>`, except `POST 
 
 `expectedHead` is `null` for the first commit. Errors are `{ error: "<message>" }`.
 
+A request with no `Authorization` header gets an empty 404, except `POST /v1/invites/redeem`. So does any path outside `/v1/`. An address with many failed requests also gets empty 404s until it calms down. A valid token is never refused this way.
+
+### Opaque values
+
+Clients must treat these as opaque strings. None is part of the encrypted format, so they changed without a format version bump.
+
+| Value | Since 0.2.0 | Before |
+|---|---|---|
+| Device token | 43 characters of base64url (256 bits) | 64 hex characters. Still accepted. |
+| Invite code | 25 characters, `0-9` and `a-z` (128 bits). The server ignores case and spaces. | 32 hex characters |
+| Device ID | cuid2, 24 characters | 16 hex characters. Old IDs stay. |
+
+Vault, commit and blob IDs stay hex. The vault ID salts the key derivation, and commit and blob IDs are checked as hex.
+
 ### Setup link
 
 ```

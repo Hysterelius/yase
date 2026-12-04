@@ -1,9 +1,9 @@
 {
   "name": "@yase/server",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
   "bin": { "yase-server": "src/cli.ts" },
-  "dependencies": { "@yase/core": "workspace:*", "qrcode-generator": "2.0.4" }
+  "dependencies": { "@noble/hashes": "2.4.0", "@yase/core": "workspace:*", "qrcode-generator": "2.0.4" }
 }

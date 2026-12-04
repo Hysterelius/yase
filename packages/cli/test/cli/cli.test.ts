@@ -88,7 +88,7 @@ test("sync uploads, a second device joins and pulls", async () => {
   const link = await yase(["invite", dir("a"), "--name", "phone"]);
   expect(link.code).toBe(0);
   expect(link.out).toContain("obsidian://yase-setup?server=");
-  const code = /invite:\s+([0-9a-f]{32})/.exec(link.out)![1]!;
+  const code = /invite:\s+((?:[0-9a-z]{5} ?){5})/.exec(link.out)![1]!;
   const i = await yase(["init", "--server", url, "--invite", code, dir("b"), "--name", "phone"], ["correct horse"]);
   expect(i.code).toBe(0);
   expect(i.out).toContain("Joined the existing vault");

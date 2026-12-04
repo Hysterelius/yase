@@ -18,7 +18,9 @@ test("invites are one time and expire after 10 minutes; redeem gives a working t
   env = setup();
   const { invite } = admin.createInvite(env.server.ctx, env.vault, "phone", null);
   const r = await redeemInvite(BASE, invite, "ios", "2.0", f());
-  expect(r.token).toMatch(/^[0-9a-f]{64}$/);
+  expect(r.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(invite).toMatch(/^[0-9a-z]{25}$/);
+  expect(r.deviceId).toMatch(/^[a-z][0-9a-z]{23}$/);
   expect(r.vaultId).toBe(env.vault);
   await expect(redeemInvite(BASE, invite, "ios", "2.0", f())).rejects.toMatchObject({ status: 403 });
   const t = new HttpTransport(BASE, r.token, { platform: "ios", version: "2.0", fetch: f() });
@@ -154,7 +156,8 @@ test("rate-limit buckets stay bounded under a flood of new IPs", async () => {
     expect(max).toBeLessThanOrEqual(10_000);
     // A hot IP is still limited after the trims.
     let limited = 0;
-    for (let i = 0; i < 300; i++) if ((await redeem("192.0.2.1")).status === 429) limited++;
+    // Refused either by the rate limit (429) or, once out of strikes, by an empty 404.
+    for (let i = 0; i < 300; i++) if ((await redeem("192.0.2.1")).status !== 400) limited++;
     expect(limited).toBeGreaterThan(50);
   } finally {
     ctx.db.close();

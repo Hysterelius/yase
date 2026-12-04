@@ -4,7 +4,9 @@ import { isIP } from "node:net";
 import { isBlobId, isCommitId } from "@yase/core";
 import * as admin from "./admin";
 import { blobPath, hasBlob, missingBlobs, putBlob } from "./blobs";
+import { setupChecks, statusPage } from "./checks";
 import { applyCommit } from "./commit";
+import { TOKEN_RE } from "./ids";
 import { HttpError, all, audit, events, get, head, relaxed, run, sha256hex, status, type Ctx } from "./db";
 
 const SEEN_EVERY_MS = 60_000;
@@ -13,6 +15,18 @@ const MAX_JSON = 2 * 1024 * 1024;
 
 /** Above this many rate-limit buckets, drop the ones that have refilled. Spoofed or rotating IPs can't grow memory forever. */
 const MAX_BUCKETS = 10_000;
+
+/**
+ * Bot noise: each failed request without a valid token costs a strike. With none left, such requests get
+ * an empty 404 and no log line. Without a well-formed token they don't touch the database either. A strike comes back every 30 s, so a scanner gets one try
+ * per 30 s and a person who mistypes an invite a few times is never blocked. Valid tokens are never blocked,
+ * so devices behind a shared address (a tunnel without TRUST_PROXY) keep working.
+ */
+export const STRIKES = { burst: 20, perSec: 1 / 30 };
+
+/** Thrown for anything a stranger shouldn't learn exists. Answered with an empty 404, like a bare web server. */
+const HIDDEN = new HttpError(404, "");
+const hidden = () => new Response(null, { status: 404 });
 
 /** Client-sent labels are shown in terminals. Keep printable ASCII only, so they can't carry escape codes. */
 export const printable = (s: string) => s.replace(/[^\x20-\x7e]/g, "");
@@ -48,29 +62,49 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   throw new HttpError(400, "body must be a JSON object");
 }
 
-export function createHandler(ctx: Ctx) {
+/** Token buckets by key. `take` spends one token and says whether one was there. `peek` only looks. */
+function bucketSet(rate: { burst: number; perSec: number }) {
   const buckets = new Map<string, { tokens: number; at: number }>();
-
-  function limited(key: string): boolean {
-    const now = Date.now();
+  function refill(key: string) {
+    // Monotonic: a wall clock that steps back (NTP, or a test setting the time) would drain every bucket.
+    const now = performance.now();
     if (buckets.size >= MAX_BUCKETS && !buckets.has(key)) {
       // Drop refilled buckets first: forgetting them changes nothing. If a flood keeps them all fresh,
       // drop the oldest too. Trimming to 90% keeps this scan rare.
-      const fullAfterMs = (ctx.rate.burst / ctx.rate.perSec) * 1000;
+      const fullAfterMs = (rate.burst / rate.perSec) * 1000;
       for (const [k, v] of buckets) if (now - v.at >= fullAfterMs) buckets.delete(k);
       for (const k of buckets.keys()) {
         if (buckets.size < MAX_BUCKETS * 0.9) break;
         buckets.delete(k);
       }
     }
-    const b = buckets.get(key) ?? { tokens: ctx.rate.burst, at: now };
-    b.tokens = Math.min(ctx.rate.burst, b.tokens + ((now - b.at) / 1000) * ctx.rate.perSec);
+    const b = buckets.get(key) ?? { tokens: rate.burst, at: now };
+    b.tokens = Math.min(rate.burst, b.tokens + ((now - b.at) / 1000) * rate.perSec);
     b.at = now;
     buckets.set(key, b);
-    if (b.tokens < 1) return true;
-    b.tokens -= 1;
-    return false;
+    return b;
   }
+  return {
+    take(key: string): boolean {
+      const b = refill(key);
+      if (b.tokens < 1) return false;
+      b.tokens -= 1;
+      return true;
+    },
+    peek: (key: string) => buckets.has(key) && refill(key).tokens >= 1,
+    has: (key: string) => buckets.has(key),
+    get size() {
+      return buckets.size;
+    },
+  };
+}
+
+export function createHandler(ctx: Ctx) {
+  const rate = bucketSet(ctx.rate);
+  const strikes = bucketSet(STRIKES);
+  const limited = (key: string) => !rate.take(key);
+  /** True when this address has used up its strikes. */
+  const struckOut = (ip: string | null) => strikes.has(`${ip}`) && !strikes.peek(`${ip}`);
 
   function clientIp(req: Request, socketIp: string | undefined): string | null {
     // Proxies append to X-Forwarded-For, so only the last entry comes from the proxy. Earlier ones are whatever the client sent.
@@ -85,8 +119,8 @@ export function createHandler(ctx: Ctx) {
   const seen = new Map<string, { key: string; at: number }>();
 
   function authenticate(req: Request, ip: string | null): { device: Device; tokenHash: string } {
-    const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "");
-    if (!m) throw new HttpError(401, "missing or bad token");
+    const m = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "");
+    if (!m || !TOKEN_RE.test(m[1]!)) throw new HttpError(401, "missing or bad token");
     const tokenHash = sha256hex(m[1]!);
     const device = get<Device & { revoked: number }>(ctx, "SELECT id, vault, revoked FROM devices WHERE token_hash=?", tokenHash);
     if (!device || device.revoked) throw new HttpError(401, "unknown or revoked token");
@@ -112,7 +146,7 @@ export function createHandler(ctx: Ctx) {
   async function route(req: Request, url: URL, ip: string | null, info: { deviceId: string | null; bytes: number }): Promise<Response> {
     const path = url.pathname;
     const method = req.method;
-    if (!path.startsWith("/v1/")) throw new HttpError(404, "not found");
+    if (!path.startsWith("/v1/")) throw HIDDEN;
 
     if (method === "POST" && path === "/v1/invites/redeem") {
       if (limited(`ip:${ip}`)) throw new HttpError(429, "rate limit");
@@ -123,6 +157,8 @@ export function createHandler(ctx: Ctx) {
       return json(200, r);
     }
 
+    // No token at all: a stranger. Say nothing about what lives here.
+    if (!req.headers.has("authorization")) throw HIDDEN;
     const { device, tokenHash } = authenticate(req, ip);
     info.deviceId = device.id;
     if (limited(tokenHash)) throw new HttpError(429, "rate limit");
@@ -204,15 +240,27 @@ export function createHandler(ctx: Ctx) {
     const t0 = performance.now();
     const url = new URL(req.url);
     const info = { deviceId: null as string | null, bytes: 0 };
+    const ip = clientIp(req, socketIp);
+    const out = struckOut(ip);
+    if (out && !TOKEN_RE.test(/^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "") && url.pathname !== "/v1/invites/redeem") return hidden();
     let res: Response;
     try {
-      res = await route(req, url, clientIp(req, socketIp), info);
+      if (url.pathname === "/status-internal") {
+        if (req.method !== "GET" || out || limited(`ip:${ip}`)) throw HIDDEN;
+        res = new Response(statusPage(setupChecks(ctx, req, url)), { headers: { "content-type": "text/html; charset=utf-8" } });
+      } else res = await route(req, url, ip, info);
     } catch (e) {
-      if (e instanceof HttpError) res = json(e.status, { error: e.message, ...e.extra });
+      if (e === HIDDEN) res = hidden();
+      else if (e instanceof HttpError) res = json(e.status, { error: e.message, ...e.extra });
       else {
         console.error(e);
         res = json(500, { error: "internal error" });
       }
+    }
+    // Failed without a valid token: a strike. Once out of strikes, answer like nothing is here, and don't log it.
+    if (info.deviceId === null && res.status >= 400 && res.status < 500) {
+      if (out) return hidden();
+      strikes.take(`${ip}`);
     }
     // Nothing here is safe for a shared cache: every answer depends on the token.
     res.headers.set("cache-control", "no-store");
@@ -220,5 +268,5 @@ export function createHandler(ctx: Ctx) {
     return res;
   };
   /** For tests: how many rate-limit buckets are held. */
-  return Object.assign(handler, { bucketCount: () => buckets.size });
+  return Object.assign(handler, { bucketCount: () => rate.size });
 }

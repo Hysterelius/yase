@@ -18,7 +18,7 @@ yase protects the content of your vault from the server and from anyone who gets
 
 ## What an attacker with the server can do
 
-- **Delete or withhold data.** Encryption can't stop this. Keep backups (see [OPERATIONS.md](OPERATIONS.md)) and keep at least one device synced.
+- **Delete or withhold data.** Encryption can't stop this. Keep backups (see [Backups and restore](https://github.com/Hysterelius/yase/wiki/Backups-and-restore)) and keep at least one device synced.
 - **Serve old data.** The server could show an older head. Your devices would see that as a remote rollback. The mass-change guard stops a sync that would delete or overwrite many files.
 - **Change blobs.** Any change fails authentication when a device decrypts, and the sync stops with an error. Nothing is written.
 - **Swap blobs.** The blob ID is inside the authenticated header and is recomputed after decrypting, so a swap is caught.

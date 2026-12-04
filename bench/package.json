@@ -1,6 +1,6 @@
 {
   "name": "@yase/bench",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "dependencies": { "@yase/core": "workspace:*", "@yase/server": "workspace:*", "@yase/cli": "workspace:*" }

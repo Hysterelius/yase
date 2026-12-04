@@ -216,11 +216,14 @@ describe("settings and keys", () => {
   });
 
   test("setup links round trip and bad ones are refused", () => {
-    const link = setupLink("https://s.example", "ab".repeat(16));
-    expect(link).toBe(`obsidian://yase-setup?server=https%3A%2F%2Fs.example&invite=${"ab".repeat(16)}`);
+    const code = "0a1b2c3d4e5f6g7h8i9jklmno";
+    const link = setupLink("https://s.example", code);
+    expect(link).toBe(`obsidian://yase-setup?server=https%3A%2F%2Fs.example&invite=${code}`);
     const q = new URL(link.replace("obsidian://yase-setup", "https://x/"));
-    expect(parseSetupParams({ server: q.searchParams.get("server") ?? undefined, invite: q.searchParams.get("invite") ?? undefined })).toEqual({ server: "https://s.example", invite: "ab".repeat(16) });
-    expect(parseSetupParams({ server: "javascript:alert(1)", invite: "ab".repeat(16) })).toBeNull();
+    expect(parseSetupParams({ server: q.searchParams.get("server") ?? undefined, invite: q.searchParams.get("invite") ?? undefined })).toEqual({ server: "https://s.example", invite: code });
+    // Typed by hand: case and spaces don't matter.
+    expect(parseSetupParams({ server: "https://s.example", invite: "0A1B2 C3D4E 5F6G7 H8I9J KLMNO" })).toEqual({ server: "https://s.example", invite: code });
+    expect(parseSetupParams({ server: "javascript:alert(1)", invite: code })).toBeNull();
     expect(parseSetupParams({ server: "https://s", invite: "short" })).toBeNull();
     expect(qrSvg(link)).toStartWith("<svg");
   });
