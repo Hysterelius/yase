@@ -2,6 +2,20 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com) and the project uses [semantic versioning](https://semver.org).
 
+## [0.3.1] - 2026-12-04
+
+### Fixes
+
+- **sync:** A first sync on a vault that already had notes no longer joins the two copies of a note. With no shared base, a file that differs keeps this device's version and gets the server's as a conflict copy. A version that holds every line of the other wins, and files equal apart from line endings match
+
+### Features
+
+- **plugin:** Before a first sync, the dialog counts files that match, differ or exist on one side only, and lists the ones that differ
+- **plugin:** A status section in the settings: setup, a server check with version mismatch, vault key, last sync, conflicts and plugin version
+- **plugin:** A device name setting that renames this device on the server
+- **plugin:** The conflict view labels each side: this device, or the device the other version came from
+- **server:** `GET /v1/status` returns the server version. `PUT /v1/device` lets a device rename itself
+
 ## [0.3.0] - 2026-12-04
 
 ### Features

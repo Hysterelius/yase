@@ -143,6 +143,8 @@ export interface ServerStatus {
   commitCount: number;
   lastCommitAt: number | null;
   lastGc: { at: number; freedBytes: number; paused: boolean; reason: string | null } | null;
+  /** The server's release, such as "0.3.0". Older servers leave it out. */
+  serverVersion?: string;
 }
 
 /**

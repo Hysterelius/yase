@@ -33,7 +33,7 @@ export interface ClientInfo {
   fetch: Fetch;
 }
 
-export function makeTransport(server: string, token: string, c: ClientInfo): Transport {
+export function makeTransport(server: string, token: string, c: ClientInfo): HttpTransport {
   return new HttpTransport(server, token, { platform: c.platform, version: c.version, fetch: c.fetch });
 }
 

@@ -1,5 +1,6 @@
 // Merge engine entry point. See docs/SYNC.md, "Merging and conflicts".
 import { mergeJson, type JsonClash } from "./json";
+import { diffMatches } from "./diff";
 import { mergeText, type TextConflict } from "./text";
 
 export { diff3, diffHunks, diffMatches, type Chunk, type Hunk } from "./diff";
@@ -57,6 +58,27 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
+const lines = (s: string) => s.replace(/\r\n/g, "\n").split("\n");
+
+/**
+ * Both sides have the file and there is no common base: a first sync on a device that already had
+ * files, or two devices adding the same path. A three-way merge against an empty base would treat
+ * both whole files as added at the same spot and join them, so never do that. Instead:
+ * - Equal apart from line endings and trailing blank space: the same file. Keep the remote one.
+ * - One side holds every line of the other, in order: it already contains both. Keep it.
+ * - Otherwise: not clean. The local file stays and the remote one becomes a conflict copy.
+ */
+export function twoWayText(local: string, remote: string): { clean: boolean; take: "local" | "remote" } {
+  const norm = (s: string) => s.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+  if (norm(local) === norm(remote)) return { clean: true, take: "remote" };
+  const a = lines(norm(local));
+  const b = lines(norm(remote));
+  const matched = diffMatches(a, b).length / 2;
+  if (matched === b.length) return { clean: true, take: "local" };
+  if (matched === a.length) return { clean: true, take: "remote" };
+  return { clean: false, take: "local" };
+}
+
 /**
  * Merge one file. `base` is null when both sides added the path. Binary files
  * are clean only when both sides are byte-equal.
@@ -90,6 +112,10 @@ export function mergeFile(
         reorderedKeys: m.reorderedKeys === true,
       },
     };
+  }
+  if (base === null) {
+    const t = twoWayText(l!, r!);
+    return { clean: t.clean, merged: t.take === "remote" ? remote : local, kind, detail: { kind, conflicts: [] } };
   }
   const m = mergeText(b!, l!, r!);
   return {

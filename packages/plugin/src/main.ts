@@ -1,7 +1,7 @@
 // The Obsidian plugin. A thin layer: core does the syncing, this file wires it to Obsidian.
 
 import { Notice, Platform, Plugin, TFile, requestUrl, type TAbstractFile } from "obsidian";
-import { changeVaultPassphrase, isSkipped, renewRecoveryKey, type MassChangeError, type StateName, type Transport, type UnlockedVault, type VaultPath } from "@yase/core";
+import { changeVaultPassphrase, isSkipped, previewFirstSync, renewRecoveryKey, type MassChangeError, type StateName, type Transport, type UnlockedVault, type VaultPath } from "@yase/core";
 import { ConflictTracker } from "./conflicts";
 import { SyncController, type PluginState, type PluginStateStore, type Status } from "./controller";
 import { AdapterStateStore, VaultFs, readJson, writeJson, type AdapterLike } from "./fs";
@@ -9,6 +9,7 @@ import { requestUrlFetch, type RequestUrlLike } from "./http";
 import { QUIT_BUDGET_MS, Scheduler, type Trigger } from "./scheduler";
 import { KeyStore, unlock, type SecretStoreLike } from "./secrets";
 import { DEFAULT_SETTINGS, cleanSettings, isConfigured, type Settings } from "./settings";
+import type { HttpTransport } from "../../server/src/client";
 import { PROTOCOL_ACTION, deviceNameOf, hasHistory, makeTransport, openOrCreate, parseSetupParams, redeem, setupLink, type ClientInfo } from "./setup";
 import { askFirstSync, askPassphrase, askText, confirm, showInvite, showRecoveryKey } from "./ui/modals";
 import { YaseSettingTab } from "./ui/settings-tab";
@@ -98,6 +99,10 @@ export default class YasePlugin extends Plugin implements ViewHost {
       saveSettings: (s) => this.saveSettings(s),
       enterPassphrase: (p) => this.enterPassphrase(p),
       keyState: () => this.keyState(),
+      statusRows: () => this.statusRows(),
+      checkServer: () => this.checkServer(),
+      deviceName: async () => (await this.plugin.load()).deviceName ?? "",
+      renameDevice: (n) => this.renameDevice(n),
     }));
     this.registerObsidianProtocolHandler(PROTOCOL_ACTION, (p) => void this.setupFromInvite(p.server, p.invite));
 
@@ -177,7 +182,7 @@ export default class YasePlugin extends Plugin implements ViewHost {
     return { platform: `obsidian-${platformName()}`, version: this.manifest.version, fetch: requestUrlFetch(requestUrl as unknown as RequestUrlLike) };
   }
 
-  transport(): Transport | null {
+  transport(): HttpTransport | null {
     if (!isConfigured(this.settings)) return null;
     return makeTransport(this.settings.serverUrl, this.settings.deviceToken, this.client());
   }
@@ -262,6 +267,56 @@ export default class YasePlugin extends Plugin implements ViewHost {
 
   openResolve(copy: VaultPath): Promise<void> {
     return this.openView(VIEW_RESOLVE, { copy });
+  }
+
+  // ---------- Status in the settings tab ----------
+
+  private statusRows(): { name: string; text: string }[] {
+    const s = this.controller.current;
+    const when = s.lastSync ? ` Last synced ${new Date(s.lastSync).toLocaleString()}.` : "";
+    return [
+      { name: "Setup", text: isConfigured(this.settings) ? "The server URL and device token are set." : "Not set up. Scan an invite, or run \"yase: Set up with an invite\"." },
+      { name: "Vault key", text: this.keyState() },
+      { name: "Last sync", text: `${s.text}.${when}`.replace(/\.\./g, ".") },
+      { name: "Conflicts", text: s.conflicts ? `${s.conflicts} conflict cop${s.conflicts === 1 ? "y" : "ies"}. Run "yase: Show conflicts".` : "None." },
+      { name: "Plugin version", text: this.manifest.version },
+    ];
+  }
+
+  /** Ask the server for its status. Says what is wrong in plain words, including a version mismatch. */
+  private async checkServer(): Promise<{ ok: boolean; text: string }> {
+    const t = this.transport();
+    if (!t) return { ok: false, text: "Not set up yet." };
+    const mine = this.manifest.version;
+    try {
+      const s = await t.status();
+      const v = s.serverVersion;
+      if (!v) return { ok: false, text: `Reachable, but the server is older than this plugin (${mine}). Update the server.` };
+      const minor = (x: string) => x.split(".").slice(0, 2).join(".");
+      if (minor(v) !== minor(mine)) return { ok: false, text: `Server ${v}, plugin ${mine}. Update the older one: the first two numbers must match.` };
+      const mb = (s.liveBytes / 1048576).toFixed(1);
+      return { ok: true, text: `Connected to server ${v}. ${s.commitCount} commits, ${mb} MB in the current vault.` };
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 401 || status === 403) return { ok: false, text: "The server refused this device's token. It may be revoked. Add the device again with a new invite." };
+      if (status === 404) return { ok: false, text: "The address answered, but not as a yase server. Check the server URL." };
+      return { ok: false, text: `Can't reach the server: ${(e as Error).message}` };
+    }
+  }
+
+  private async renameDevice(name: string): Promise<string | null> {
+    const t = this.transport();
+    if (!t) return "Set up the device first.";
+    const clean = name.trim();
+    if (!clean || clean.length > 100) return "Enter a name of 1 to 100 characters.";
+    try {
+      await t.renameDevice(clean);
+      const st = await this.plugin.load();
+      await this.plugin.save({ ...st, deviceName: clean });
+      return null;
+    } catch (e) {
+      return `Could not rename: ${(e as Error).message}`;
+    }
   }
 
   // ---------- Keys ----------
@@ -401,7 +456,13 @@ export default class YasePlugin extends Plugin implements ViewHost {
     if (o.recoveryKey) await showRecoveryKey(this.app, o.recoveryKey);
     if (!o.created && (await hasHistory(t))) {
       const local = (await this.fs.list()).filter((f) => !f.startsWith(this.app.vault.configDir + "/") && !isSkipped(f));
-      if (local.length) next.first = (await askFirstSync(this.app)) ?? "merge";
+      if (local.length) {
+        // Count what matches before asking, so the choice is an informed one. A failure only hides the numbers.
+        const notice = new Notice("yase: Comparing this vault with the server…", 0);
+        const preview = await previewFirstSync(t, o.vault.keys, o.vault.config, this.fs).catch(() => null);
+        notice.hide();
+        next.first = (await askFirstSync(this.app, preview)) ?? "merge";
+      }
     }
     await this.plugin.save(next);
     new Notice(`yase: This device is set up as "${deviceName}".`);

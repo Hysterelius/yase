@@ -11,6 +11,9 @@ import { HttpError, all, audit, events, get, head, relaxed, run, sha256hex, stat
 
 const SEEN_EVERY_MS = 60_000;
 
+/** Sent to devices in /v1/status, so the plugin can spot a version mismatch. Only devices with a token see it. */
+const VERSION = ((await Bun.file(new URL("../package.json", import.meta.url)).json()) as { version: string }).version;
+
 const MAX_JSON = 2 * 1024 * 1024;
 
 /** Above this many rate-limit buckets, drop the ones that have refilled. Spoofed or rotating IPs can't grow memory forever. */
@@ -225,7 +228,13 @@ export function createHandler(ctx: Ctx) {
         return new Response(null, { status: 204 });
       }
       case "GET /v1/status":
-        return json(200, status(ctx, vault));
+        return json(200, { ...status(ctx, vault), serverVersion: VERSION });
+      case "PUT /v1/device": {
+        const b = await readJson(req);
+        if (typeof b.name !== "string") throw new HttpError(400, "name required");
+        admin.renameDevice(ctx, vault, device.id, printable(b.name).slice(0, 100), device.id);
+        return new Response(null, { status: 204 });
+      }
       case "GET /v1/devices":
         return json(200, { devices: admin.listDevices(ctx, vault), events: events(ctx, vault, 20) });
       case "POST /v1/invites": {

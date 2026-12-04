@@ -65,10 +65,11 @@ export function renameVault(ctx: Ctx, ref: string, name: string): void {
   run(ctx, "UPDATE vaults SET name=? WHERE id=?", name.trim(), id);
 }
 
-export function renameDevice(ctx: Ctx, vault: string, deviceId: string, name: string): void {
+/** `by` is the device that asked, or null for the admin CLI. */
+export function renameDevice(ctx: Ctx, vault: string, deviceId: string, name: string, by: string | null = null): void {
   if (!name.trim() || name.length > 100) throw new HttpError(400, "bad device name");
   if (!run(ctx, "UPDATE devices SET name=? WHERE vault=? AND id=?", name.trim(), vault, deviceId).changes) throw new HttpError(404, "no such device");
-  audit(ctx, vault, "device_renamed", null, `${deviceId} ${name.trim()}`);
+  audit(ctx, vault, "device_renamed", by, `${deviceId} ${name.trim()}`);
 }
 
 /** Commits, newest first. */

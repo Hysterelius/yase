@@ -10,7 +10,9 @@ import { fromHex, isBlobId, isCommitId, parseHeader } from "../format/header";
 import { decodeRoot, decodeShard, loadManifest } from "../manifest";
 import { BlobKind, TransportError, type BlobId, type CommitInfo, type Fs, type Transport, type VaultConfig, type VaultPath } from "../types";
 import { UnknownCommitError, VaultNotInitialisedError } from "./errors";
-import { pmap } from "./util";
+import { pmap, sameIds } from "./util";
+import { fileBlobIds } from "../crypto/chunk";
+import { isSkipped, normalizePath } from "../paths";
 
 export interface UnlockedVault {
   config: VaultConfig;
@@ -258,3 +260,51 @@ export async function fsck(t: Transport, keys: VaultKeys, opts: { shallow?: bool
   return report;
 }
 
+
+export interface FirstSyncPreview {
+  /** Files on the server, after the skip list. */
+  server: number;
+  /** Files here, after the skip list. */
+  here: number;
+  /** On both sides with the same content. Nothing to do. */
+  same: number;
+  /** Only here: uploaded by a merge, moved to trash by "use the server copy". */
+  onlyHere: number;
+  /** Only on the server: downloaded either way. */
+  onlyServer: number;
+  /** On both sides with different content. */
+  differ: number;
+  /** Up to 20 of the files that differ, to show the person. */
+  differPaths: VaultPath[];
+}
+
+/**
+ * Before a first sync on a device that already has files: how many match, differ or exist on one side
+ * only. Downloads the manifest but no file contents. Local files are hashed with the vault's ID key and
+ * compared with the server's blob IDs, so "same" means byte-for-byte equal. Reads only.
+ */
+export async function previewFirstSync(t: Transport, keys: VaultKeys, config: VaultConfig, fs: Fs, opts: { concurrency?: number } = {}): Promise<FirstSyncPreview> {
+  const head = await t.getHead();
+  const remote = head.rootId ? (await loadManifest(keys, head.rootId, (id) => t.getBlob(id), { concurrency: opts.concurrency ?? 4 })).manifest : new Map();
+  const local = (await fs.list()).map((p) => normalizePath(p)).filter((p) => !isSkipped(p));
+  const localSet = new Set(local);
+  let same = 0;
+  let differ = 0;
+  const differPaths: VaultPath[] = [];
+  const both = local.filter((p) => remote.has(p));
+  await pmap(both, opts.concurrency ?? 4, async (p) => {
+    const r = remote.get(p)!;
+    const st = await fs.stat(p);
+    // Different sizes can't be the same file, so skip hashing those.
+    const equal = st !== null && st.size === r.s && sameIds(await fileBlobIds(keys.idKey, await fs.read(p), config.chunkSize), r.b);
+    if (equal) same++;
+    else {
+      differ++;
+      if (differPaths.length < 20) differPaths.push(p);
+    }
+  });
+  let onlyServer = 0;
+  for (const p of remote.keys()) if (!isSkipped(p) && !localSet.has(p)) onlyServer++;
+  differPaths.sort();
+  return { server: [...remote.keys()].filter((p) => !isSkipped(p)).length, here: local.length, same, onlyHere: local.length - both.length, onlyServer, differ, differPaths };
+}

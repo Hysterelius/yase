@@ -3,6 +3,7 @@ import {
   FsError, MassChangeError, SyncRetryError, TransportError, allCommits, changeVaultPassphrase, fsck, isConflictCopy,
   loadConfig, renewRecoveryKey, restoreCommit, unlockVault, WrongPassphraseError, WrongRecoveryKeyError,
   type CommitResult, type Transport,
+  previewFirstSync,
 } from "@yase/core";
 import { Fault, MemFs } from "./mem";
 import { verifyWorld } from "./verify";
@@ -133,13 +134,43 @@ test("first sync, merge mode: identical files match, different ones merge or bec
   b.fs.put("same.md", "same\n");
   b.fs.put("bin.dat", new Uint8Array([9, 9, 9, 0]));
   b.fs.put("only-b.md", "b\n");
+  // Both devices had the note, with different text. It must never come out joined.
+  a.fs.put("note.md", "# Note\n\nfrom a\n");
+  await w.sync(a);
+  b.fs.put("note.md", "# Note\n\nfrom b\n");
+  // b has every line of a's version and more: keep b's, nothing doubled.
+  a.fs.put("grow.md", "x\ny\n");
+  await w.sync(a);
+  b.fs.put("grow.md", "x\nadded\ny\n");
   const r = await w.sync(b, { first: "merge" });
-  expect(r.conflicts.length).toBe(1);
+  expect(r.conflicts.length).toBe(2);
+  expect(b.fs.text("note.md")).toBe("# Note\n\nfrom b\n");
+  const copy = b.fs.names().find((p) => p.startsWith("note (conflict"))!;
+  expect(b.fs.text(copy)).toBe("# Note\n\nfrom a\n");
+  expect(b.fs.text("grow.md")).toBe("x\nadded\ny\n");
   expect(b.fs.names().filter((p) => p.startsWith("bin") && p !== "bin.dat")[0]).toContain("(conflict");
   expect(b.fs.has("only-a.md")).toBe(true);
   await w.settle();
   await verifyWorld(w);
   expect(a.fs.has("only-b.md")).toBe(true);
+});
+
+test("first sync preview counts same, differing and one-sided files, and changes nothing", async () => {
+  w = await World.create();
+  const [a, b] = devs();
+  a.fs.put("same.md", "same\n");
+  a.fs.put("diff.md", "from a\n");
+  a.fs.put("only-a.md", "a\n");
+  a.fs.put(".obsidian/app.json", "{}");
+  await w.sync(a);
+  b.fs.put("same.md", "same\n");
+  b.fs.put("diff.md", "from b, longer\n");
+  b.fs.put("only-b.md", "b\n");
+  b.fs.put(".DS_Store", "junk");
+  const before = b.fs.names().sort();
+  const p = await previewFirstSync(b.transport, w.keys, w.config, b.fs);
+  expect(p).toEqual({ server: 4, here: 3, same: 1, onlyHere: 1, onlyServer: 2, differ: 1, differPaths: ["diff.md"] });
+  expect(b.fs.names().sort()).toEqual(before);
 });
 
 test("first sync, server mode: local files go to trash, the server copy wins", async () => {

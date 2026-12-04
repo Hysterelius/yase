@@ -265,10 +265,35 @@ describe("classify and mergeFile", () => {
     expect(r.merged[0]).toBe(0xef);
   });
 
-  test("mergeFile base null: both added", () => {
+  test("mergeFile base null: different text is never joined, it becomes a conflict", () => {
+    // The 0.3.0 bug: a first sync from LiveSync joined both copies of every note.
     const r = mergeFile("daily.md", null, enc("L\n"), enc("R\n"));
+    expect(r.clean).toBe(false);
+    expect(dec(r.merged)).toBe("L\n");
+    const note = "# Title\n\nline one\nline two\n";
+    const edited = "# Title\n\nline one, changed\nline two\n";
+    const m = mergeFile("n.md", null, enc(note), enc(edited));
+    expect(m.clean).toBe(false);
+    expect(dec(m.merged)).toBe(note);
+  });
+
+  test("mergeFile base null: the same file apart from line endings or trailing space is clean", () => {
+    const r = mergeFile("n.md", null, enc("a\r\nb\r\n"), enc("a\nb\n\n"));
     expect(r.clean).toBe(true);
-    expect(dec(r.merged)).toBe("L\nR\n");
+    expect(dec(r.merged)).toBe("a\nb\n\n");
+  });
+
+  test("mergeFile base null: a side that holds every line of the other wins, with nothing doubled", () => {
+    const short = "a\nb\nc\n";
+    const long = "a\nnew\nb\nc\nmore\n";
+    for (const [l, r] of [[short, long], [long, short]] as const) {
+      const m = mergeFile("n.md", null, enc(l), enc(r));
+      expect(m.clean).toBe(true);
+      expect(dec(m.merged)).toBe(long);
+    }
+  });
+
+  test("mergeFile base null: JSON still merges by key", () => {
     const j = mergeFile("a.json", null, enc('{"a":1}'), enc('{"b":2}'));
     expect(j.clean).toBe(true);
     expect(JSON.parse(dec(j.merged))).toEqual({ a: 1, b: 2 });

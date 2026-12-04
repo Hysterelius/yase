@@ -1,6 +1,7 @@
 // Small dialogs. Each `ask*` function returns a promise that settles when the dialog closes.
 
 import { App, Modal, Setting } from "obsidian";
+import type { FirstSyncPreview } from "@yase/core";
 import { qrSvg } from "../qr";
 
 /** A modal that resolves once, with `fallback` if closed without an answer. */
@@ -84,26 +85,47 @@ class ConfirmModal extends Ask<boolean> {
 export const confirm = (app: App, title: string, lines: string[], yes: string, warning = false) =>
   new Promise<boolean>((r) => new ConfirmModal(app, r, title, lines, yes, warning).open());
 
+const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+
 class ChoiceModal extends Ask<"merge" | "server" | null> {
-  constructor(app: App, resolve: (v: "merge" | "server" | null) => void) {
+  constructor(app: App, resolve: (v: "merge" | "server" | null) => void, private preview: FirstSyncPreview | null) {
     super(app, resolve, null);
   }
   override onOpen(): void {
     this.setTitle("This vault already has notes");
     const { contentEl } = this;
     contentEl.createEl("p", { text: "The server has notes from your other devices, and this vault has files too. How should yase start?" });
+    const p = this.preview;
+    if (p) {
+      contentEl.createEl("p", { text: `The server has ${files(p.server)}. This vault has ${files(p.here)}.` });
+      const ul = contentEl.createEl("ul");
+      ul.createEl("li", { text: `${files(p.same)} the same on both` });
+      ul.createEl("li", { text: `${files(p.onlyServer)} only on the server, downloaded either way` });
+      ul.createEl("li", { text: `${files(p.onlyHere)} only here` });
+      ul.createEl("li", { text: `${files(p.differ)} different on each side` });
+      if (p.differ) {
+        const d = contentEl.createEl("details");
+        d.createEl("summary", { text: p.differ > p.differPaths.length ? `The first ${p.differPaths.length} that differ` : "The ones that differ" });
+        d.createEl("pre", { text: p.differPaths.join("\n"), cls: "yase-key" });
+      }
+    }
     new Setting(contentEl)
       .setName("Merge")
-      .setDesc("Keep the files here and add the server's. Files that are the same match. Files that differ get a conflict copy.")
+      .setDesc(p && p.differ
+        ? `Keep the files here and add the server's. For the ${files(p.differ)} that differ, this vault's version stays and the server's is saved next to it as a conflict copy. Nothing is joined or lost.`
+        : "Keep the files here and add the server's. Files that are the same match. Files that differ keep this vault's version, with the server's as a conflict copy.")
       .addButton((b) => b.setButtonText("Merge").setCta().onClick(() => this.answer("merge")));
     new Setting(contentEl)
       .setName("Use the server copy")
-      .setDesc("Make this vault match the server. Local files that differ go to the trash folder (.trash/yase).")
+      .setDesc(p
+        ? `Make this vault match the server. ${files(p.differ + p.onlyHere)} here (${p.differ} that differ, ${p.onlyHere} only here) go to the trash folder (.trash/yase) for 30 days.`
+        : "Make this vault match the server. Local files that differ go to the trash folder (.trash/yase).")
       .addButton((b) => b.setButtonText("Use server copy").onClick(() => this.answer("server")));
   }
 }
 
-export const askFirstSync = (app: App) => new Promise<"merge" | "server" | null>((r) => new ChoiceModal(app, r).open());
+export const askFirstSync = (app: App, preview: FirstSyncPreview | null = null) =>
+  new Promise<"merge" | "server" | null>((r) => new ChoiceModal(app, r, preview).open());
 
 class ShowKeyModal extends Ask<void> {
   constructor(app: App, resolve: () => void, private key: string, private intro: string) {

@@ -10,6 +10,11 @@
 .yase-table th, .yase-table td { text-align: left; padding: var(--size-2-2) var(--size-4-1); border-bottom: 1px solid var(--background-modifier-border); vertical-align: top; }
 .yase-revoked { color: var(--text-faint); text-decoration: line-through; }
 .yase-diff { margin-top: var(--size-4-2); }
+.yase-diff-head { display: grid; grid-template-columns: 1fr 1fr; gap: var(--size-4-2); margin-bottom: var(--size-4-1); }
+.yase-diff-side { padding: var(--size-4-1) var(--size-4-2); border-radius: var(--radius-s); background: var(--background-secondary); word-break: break-word; }
+.yase-diff-side:first-child { border-left: 3px solid var(--color-red); }
+.yase-diff-side:last-child { border-left: 3px solid var(--color-green); }
+.yase-diff-title { font-weight: var(--font-semibold); }
 .yase-plain-diff { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: var(--font-monospace); font-size: var(--font-ui-small); }
 .yase-plain-diff td { width: 50%; white-space: pre-wrap; word-break: break-word; padding: 0 var(--size-4-1); vertical-align: top; }
 .yase-plain-diff tr.yase-change td:first-child { background: rgba(var(--color-red-rgb), 0.15); }

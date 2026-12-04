@@ -204,3 +204,15 @@ test("vault delete needs the name, removes everything, and is safe to rerun", as
   expect(admin.listVaults(env.server.ctx).map((v) => v.id)).toEqual([keep]);
   expect(() => admin.deleteVault(env.server.ctx, "test", "test")).toThrow(/no such vault/);
 });
+
+test("a device can rename itself, and status carries the server version", async () => {
+  env = setup();
+  const { t, deviceId } = await env.device("phone");
+  await t.renameDevice("Pixel 9");
+  const { devices, events } = await t.devices();
+  expect(devices.find((d) => d.deviceId === deviceId)?.name).toBe("Pixel 9");
+  expect(events.some((e) => e.type === "device_renamed" && e.deviceId === deviceId)).toBe(true);
+  await expect(t.renameDevice("   ")).rejects.toMatchObject({ status: 400 });
+  const pkg = (await Bun.file(join(import.meta.dir, "../package.json")).json()) as { version: string };
+  expect((await t.status()).serverVersion).toBe(pkg.version);
+});

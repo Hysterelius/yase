@@ -101,6 +101,10 @@ export class HttpTransport implements Transport {
     const res = await this.req("POST", "/v1/ack", { commitId });
     if (!res.ok) await fail(res);
   }
+  async renameDevice(name: string): Promise<void> {
+    const res = await this.req("PUT", "/v1/device", { name });
+    if (!res.ok) await fail(res);
+  }
   status(): Promise<ServerStatus> {
     return this.ok("GET", "/v1/status");
   }

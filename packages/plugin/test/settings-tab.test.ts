@@ -104,6 +104,20 @@ interface ControlDef {
   control: { type: string; key: string; min?: number; max?: number; validate?: (v: string) => unknown };
 }
 type Def = RenderDef | ControlDef;
+interface GroupDef {
+  type: "group";
+  heading: string;
+  items: Def[];
+}
+/** The tab is two groups, Status then Settings. Most tests want the rows. */
+const flatDefs = (tab: { getSettingDefinitions(): unknown }): Def[] =>
+  (tab.getSettingDefinitions() as unknown as GroupDef[]).flatMap((g) => g.items);
+const statusHost = {
+  statusRows: () => [{ name: "Setup", text: "set" }],
+  checkServer: async () => ({ ok: true, text: "Connected to server 0.3.0." }),
+  deviceName: async () => "ipad",
+  renameDevice: async (_n: string) => null as string | null,
+};
 
 function setup(over: Partial<Settings> = {}) {
   const saved: Settings[] = [];
@@ -124,9 +138,10 @@ function setup(over: Partial<Settings> = {}) {
       return null;
     },
     keyState: () => (host.settings.serverUrl && host.settings.deviceToken ? state : "Set the server URL and device token first."),
+    ...statusHost,
   };
   const tab = new YaseSettingTab({} as never, {} as never, host);
-  const defs = tab.getSettingDefinitions() as unknown as Def[];
+  const defs = flatDefs(tab);
   const byName = (n: string) => {
     const d = defs.find((x) => x.name === n);
     if (!d) throw new Error(`no setting ${n}`);
@@ -155,9 +170,36 @@ describe("settings tab", () => {
     expect(thenCalls).toBeGreaterThan(50);
   });
 
-  test("exactly the four settings, in order", () => {
-    const { defs } = setup();
-    expect(defs.map((d) => d.name)).toEqual(["Server URL", "Device token", "Passphrase", "Auto-sync interval"]);
+  test("a status group, then exactly the five settings, in order", () => {
+    const { tab } = setup();
+    const groups = tab.getSettingDefinitions() as unknown as GroupDef[];
+    expect(groups.map((g) => g.heading)).toEqual(["Status", "Settings"]);
+    expect(groups[0]!.items.map((d) => d.name)).toEqual(["Server", "Setup"]);
+    expect(groups[1]!.items.map((d) => d.name)).toEqual(["Server URL", "Device token", "Passphrase", "Auto-sync interval", "Device name"]);
+  });
+
+  test("the server row checks at once and shows the answer", async () => {
+    const { rendered } = setup();
+    const s = rendered("Server");
+    expect(s.desc).toBe("Checking…");
+    await settle();
+    expect(s.desc).toBe("OK: Connected to server 0.3.0.");
+  });
+
+  test("the device name row fills in the name and renames", async () => {
+    const { rendered, host } = setup();
+    const asked: string[] = [];
+    host.renameDevice = async (n: string) => {
+      asked.push(n);
+      return null;
+    };
+    const s = rendered("Device name");
+    await settle();
+    expect(s.texts[0]!.value).toBe("ipad");
+    await s.texts[0]!.change!("work laptop");
+    await s.buttons[0]!.click!();
+    expect(asked).toEqual(["work laptop"]);
+    expect(s.desc).toContain("work laptop");
   });
 
   test("drawing every row and settling never resolves a promise to a Setting", async () => {
@@ -342,6 +384,7 @@ function modelHost() {
       return null;
     },
     keyState: () => (!isConfigured(host.settings) ? "Set up first." : unlocked ? "Unlocked." : "Locked."),
+    ...statusHost,
   };
   return {
     host,
@@ -381,7 +424,7 @@ describe("settings tab, property", () => {
           let rows: { token: FakeSetting; pass: FakeSetting; cleanups: (() => void)[] } | null = null;
           const draw = () => {
             for (const c of rows?.cleanups ?? []) c();
-            const defs = tab.getSettingDefinitions() as unknown as Def[];
+            const defs = flatDefs(tab);
             const cleanups: (() => void)[] = [];
             const made = new Map<string, FakeSetting>();
             for (const d of defs) {

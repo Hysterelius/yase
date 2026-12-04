@@ -1,4 +1,5 @@
-// The settings tab: exactly four settings. Server URL, device token, passphrase, auto-sync interval.
+// The settings tab: five settings (server URL, device token, passphrase, auto-sync interval, device
+// name), under a read-only status section that says whether this device is set up and working.
 //
 // The tab is declarative (Obsidian 1.13+), so Obsidian draws it like its own tabs and indexes it
 // for settings search.
@@ -7,7 +8,7 @@
 // it is a thenable: a promise that resolves to one calls `then` again forever and freezes the
 // app. So every callback here has a block body, and nothing async returns a `Setting`.
 
-import { PluginSettingTab, type App, type Plugin, type Setting, type SettingDefinitionItem } from "obsidian";
+import { PluginSettingTab, type App, type Plugin, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
 import { serverUrlProblem, type Settings } from "../settings";
 
 export interface SettingsHost {
@@ -17,6 +18,13 @@ export interface SettingsHost {
   enterPassphrase(p: string): Promise<string | null>;
   /** One line on whether the vault is unlocked. Synchronous, so the row never changes after it is drawn. */
   keyState(): string;
+  /** Read-only status lines: setup, key, last sync, conflicts, version. */
+  statusRows(): { name: string; text: string }[];
+  /** Ask the server, and say in words whether it works. */
+  checkServer(): Promise<{ ok: boolean; text: string }>;
+  deviceName(): Promise<string>;
+  /** Rename this device on the server. Returns a problem, or null. */
+  renameDevice(name: string): Promise<string | null>;
 }
 
 type Key = keyof Settings;
@@ -55,6 +63,39 @@ export class YaseSettingTab extends PluginSettingTab {
   override getSettingDefinitions(): SettingDefinitionItem<Key>[] {
     return [
       {
+        type: "group",
+        heading: "Status",
+        items: [
+          {
+            name: "Server",
+            desc: "Checking…",
+            aliases: ["status", "connection", "version"],
+            render: (s) => {
+              this.serverRow(s);
+            },
+          },
+          ...this.host.statusRows().map((r) => ({
+            name: r.name,
+            desc: r.text,
+            render: (s: Setting) => {
+              // Read again when drawn, so the line is current each time the tab opens.
+              const now = this.host.statusRows().find((x) => x.name === r.name);
+              s.setDesc(now?.text ?? r.text);
+            },
+          })),
+        ],
+      },
+      {
+        type: "group",
+        heading: "Settings",
+        items: this.editableItems(),
+      },
+    ];
+  }
+
+  private editableItems(): SettingGroupItem<Key>[] {
+    return [
+      {
         name: "Server URL",
         desc: "The address of your yase server, like https://yase.example.com.",
         control: {
@@ -87,7 +128,64 @@ export class YaseSettingTab extends PluginSettingTab {
         aliases: ["sync", "minutes"],
         control: { type: "number", key: "intervalMinutes", min: 0, max: 24 * 60, step: 1, placeholder: "5" },
       },
+      {
+        name: "Device name",
+        desc: "Shows in the Devices view and in conflict copy names, like \"Note (conflict … ipad).md\".",
+        aliases: ["name", "rename", "device"],
+        render: (s) => {
+          this.deviceNameRow(s);
+        },
+      },
     ];
+  }
+
+  /** Checks the server each time the tab is drawn, with a button to check again. */
+  private serverRow(s: Setting): void {
+    let run = 0;
+    const check = async () => {
+      const mine = ++run;
+      s.setDesc("Checking…");
+      let r: { ok: boolean; text: string };
+      try {
+        r = await this.host.checkServer();
+      } catch (e) {
+        r = { ok: false, text: message(e) };
+      }
+      if (mine === run) s.setDesc(`${r.ok ? "OK" : "Problem"}: ${r.text}`);
+    };
+    s.addButton((b) => {
+      b.setButtonText("Check again").onClick(async () => {
+        await check();
+      });
+    });
+    void check();
+  }
+
+  private deviceNameRow(s: Setting): void {
+    let typed = "";
+    s.addText((t) => {
+      t.setPlaceholder("For example ipad or work laptop").onChange((v) => {
+        typed = v;
+      });
+      void this.host.deviceName().then((n) => {
+        typed = n;
+        t.setValue(n);
+      });
+    });
+    s.addButton((b) => {
+      b.setButtonText("Rename").onClick(async () => {
+        b.setDisabled(true);
+        let problem: string | null;
+        try {
+          problem = await this.host.renameDevice(typed);
+        } catch (e) {
+          problem = message(e);
+        } finally {
+          b.setDisabled(false);
+        }
+        s.setDesc(problem ?? `Renamed to "${typed.trim()}". New conflict copies use it from the next sync.`);
+      });
+    });
   }
 
   /** A password field, so the token is not on screen. The text control has no password mode. */

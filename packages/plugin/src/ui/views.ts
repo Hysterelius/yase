@@ -111,7 +111,7 @@ export class ResolveView extends ItemView {
     const mine = await readText(this.host.fs, c.original);
     const other = await readText(this.host.fs, copy);
     el.createEl("h4", { text: c.original });
-    el.createEl("p", { cls: "yase-muted", text: `Left: this device. Right: the version from ${c.device} (${c.stamp}).` });
+    el.createEl("p", { cls: "yase-muted", text: `${c.original} changed on this device and on ${c.device} at the same time. Pick one, keep both, or edit a merged version.` });
 
     const act = (r: Resolution, label: string) => async () => {
       try {
@@ -125,8 +125,8 @@ export class ResolveView extends ItemView {
       }
     };
     const bar = new Setting(el);
-    bar.addButton((b) => b.setButtonText("Keep this").onClick(act({ kind: "keep-this" }, "Kept this version")));
-    bar.addButton((b) => b.setButtonText("Keep other").onClick(act({ kind: "keep-other" }, "Kept the other version")));
+    bar.addButton((b) => b.setButtonText("Keep this device's").onClick(act({ kind: "keep-this" }, "Kept this device's version")));
+    bar.addButton((b) => b.setButtonText(`Keep ${c.device}'s`).onClick(act({ kind: "keep-other" }, `Kept the version from ${c.device}`)));
     bar.addButton((b) => b.setButtonText("Keep both").onClick(act({ kind: "keep-both" }, "Kept both")));
 
     if (mine === null || other === null) {
@@ -136,19 +136,29 @@ export class ResolveView extends ItemView {
     bar.addButton((b) => b.setButtonText("Edit merged").setCta().onClick(() => this.editMerged(mine, other, copy)));
 
     const box = el.createDiv({ cls: "yase-diff" });
+    // Say which side is which, and where each came from. Left is always this device.
+    const head = box.createDiv({ cls: "yase-diff-head" });
+    const side = (title: string, where: string) => {
+      const d = head.createDiv({ cls: "yase-diff-side" });
+      d.createDiv({ cls: "yase-diff-title", text: title });
+      d.createDiv({ cls: "yase-muted", text: where });
+    };
+    side("This device", `In ${c.original}. Your version, as it is now.`);
+    side(`From ${c.device}`, `Synced at ${c.stamp}. Saved as ${copy}.`);
+    const body = box.createDiv();
     const lib = loadDiffs();
     if (lib) {
       try {
         const d = new lib.FileDiff(diffOptions());
-        d.render({ oldFile: { name: c.original, contents: mine, lang: "text" }, newFile: { name: copy, contents: other, lang: "text" }, containerWrapper: box });
+        d.render({ oldFile: { name: c.original, contents: mine, lang: "text" }, newFile: { name: copy, contents: other, lang: "text" }, containerWrapper: body });
         this.diff = d;
         return;
       } catch (e) {
         console.error("yase: diff view failed, using the plain one", e);
-        box.empty();
+        body.empty();
       }
     }
-    const table = box.createEl("table", { cls: "yase-plain-diff" });
+    const table = body.createEl("table", { cls: "yase-plain-diff" });
     for (const r of sideBySide(mine, other)) {
       const tr = table.createEl("tr", { cls: r.kind === "change" ? "yase-change" : "" });
       tr.createEl("td", { text: r.left ?? "", cls: r.left === null ? "yase-empty" : "" });
