@@ -20,7 +20,7 @@ ENV YASE_DATA=/data PORT=8787
 # A named volume copies this owner. A bind mount keeps the host's, so chown it to 1000:1000.
 RUN mkdir -p /data && chown bun:bun /data
 VOLUME /data
-# TCP for HTTP/1.1 and HTTP/2. HTTP/3 (only with TLS) also needs the same port over UDP: publish it with -p 8787:8787/udp.
+# TCP for HTTP/1.1 and HTTP/2. HTTP/3 (only with TLS) also needs the same port over UDP: publish it with -p 8787:8787/udp, or see deploy/compose.override.yaml.example.
 EXPOSE 8787/tcp
 USER bun
 # Any answer below 500 means the server is up. /v1/head answers an empty 404 without a token.

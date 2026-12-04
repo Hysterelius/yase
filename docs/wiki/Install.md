@@ -17,9 +17,16 @@ Pick one way to run the server. Then [put it on HTTPS](HTTPS) and [make a vault]
    cd yase
    ```
 
-2. Edit `deploy/compose.yaml`:
-   - Set `YASE_PUBLIC_URL` to the address devices use, such as `https://yase.example.com`.
-   - Set `TRUST_PROXY` to match what sits in front. See [HTTPS](HTTPS).
+2. Make your settings file and fill it in:
+
+   ```sh
+   cp deploy/.env.example deploy/.env
+   ```
+
+   - `YASE_PUBLIC_URL`: the address devices use, such as `https://yase.example.com`.
+   - `TRUST_PROXY`: match what sits in front. See [HTTPS](HTTPS).
+   - `YASE_BIND`: `127.0.0.1` behind a tunnel or a proxy on this machine.
+
 3. Make the data folder. The server runs as uid 1000:
 
    ```sh
@@ -34,19 +41,24 @@ Pick one way to run the server. Then [put it on HTTPS](HTTPS) and [make a vault]
 
 The server listens on TCP port 8787.
 
+### Your files and the repo's
+
+Don't edit `deploy/compose.yaml`. Then `git pull` never conflicts, and you get its fixes. Your settings live in two files git ignores:
+
+| File | For | Start from |
+|---|---|---|
+| `deploy/.env` | values: address, proxy, port, bind address, backups | `deploy/.env.example` |
+| `deploy/compose.override.yaml` | extra ports and mounts, such as a certificate | `deploy/compose.override.yaml.example` |
+
+Docker Compose reads both by itself. If you forget `YASE_PUBLIC_URL`, it stops and says so.
+
 ### Change the port
 
-Set `YASE_PORT` in one place, either in `deploy/.env`:
-
-```sh
-YASE_PORT=9000
-```
-
-or when you start it: `YASE_PORT=9000 docker compose -f deploy/compose.yaml up -d`. The container listens on that port and Docker publishes the same one.
+Set `YASE_PORT` in `deploy/.env`. The container listens on that port and Docker publishes the same one.
 
 ### UDP
 
-Only HTTP/3 uses UDP, and only when yase does TLS itself with nothing in front. So `compose.yaml` publishes TCP only. If you use [yase's own TLS](HTTPS#yases-own-tls-and-http3), uncomment the `/udp` line.
+Only HTTP/3 uses UDP, and only when yase does TLS itself with nothing in front. So TCP is the only port published by default. If you use [yase's own TLS](HTTPS#yases-own-tls-and-http3), copy `deploy/compose.override.yaml.example` to `deploy/compose.override.yaml`. It mounts the certificate and opens UDP.
 
 ### Without cloning
 

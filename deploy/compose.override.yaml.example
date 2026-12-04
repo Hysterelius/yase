@@ -1,0 +1,12 @@
+# Copy to deploy/compose.override.yaml for changes beyond deploy/.env. git ignores the copy.
+# Docker merges it into compose.yaml by itself. Keep only the parts you need.
+services:
+  yase:
+    # yase does TLS and HTTP/3 itself: mount the certificate, point at it, and open UDP for HTTP/3.
+    environment:
+      YASE_TLS_CERT: /certs/fullchain.pem
+      YASE_TLS_KEY: /certs/privkey.pem
+    volumes:
+      - /etc/letsencrypt/live/yase.example.com:/certs:ro
+    ports:
+      - "${YASE_BIND:-0.0.0.0}:${YASE_PORT:-8787}:${YASE_PORT:-8787}/udp"

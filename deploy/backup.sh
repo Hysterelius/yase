@@ -1,6 +1,6 @@
 #!/bin/sh
 # Nightly backup of a yase server data folder with restic.
-# Needs: sqlite3, restic. Settings come from deploy/.env (see backup.env.example).
+# Needs: sqlite3, restic. Settings come from deploy/.env (see .env.example).
 # Cron example (02:30, before the 03:00 prune):
 #   30 2 * * * /opt/yase/deploy/backup.sh >> /var/log/yase-backup.log 2>&1
 set -eu

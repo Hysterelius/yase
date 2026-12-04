@@ -15,7 +15,7 @@ Every run writes a report to `data/gc-reports/` first. If a run would delete mor
 Your devices hold a full copy of the latest vault, but not the history. Back up the server too.
 
 1. Install `sqlite3` and `restic`, and set up a restic repository.
-2. Copy `deploy/backup.env.example` to `deploy/.env` and fill it in.
+2. Fill in the backup part of `deploy/.env` (copy `deploy/.env.example` if you have none). With Docker, `YASE_DATA=./data` is already right.
 3. Run `deploy/backup.sh` once by hand, then add it to cron for 02:30.
 
 The script copies the database safely while the server runs, then backs up the copy and the blob folder. Blobs never change, so the copy and the blobs always match.

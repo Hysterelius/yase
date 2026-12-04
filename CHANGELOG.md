@@ -2,6 +2,15 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com) and the project uses [semantic versioning](https://semver.org).
 
+## [0.2.1] - 2026-12-04
+
+### Changes
+
+- **deploy:** Don't edit `deploy/compose.yaml`, so `git pull` never conflicts. Settings go in `deploy/.env` (from `deploy/.env.example`), and extra ports and mounts in `deploy/compose.override.yaml` (from its `.example`). git ignores both
+- **deploy:** `YASE_BIND` picks the host address for the published port, such as `127.0.0.1` behind a tunnel
+- **deploy:** `backup.env.example` is now `.env.example`, shared by Docker Compose and the backup script
+- **deploy:** git ignores `deploy/data/`
+
 ## [0.2.0] - 2026-12-04
 
 ### Features

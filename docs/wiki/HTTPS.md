@@ -24,12 +24,12 @@ The simplest. No open ports, and yase listens on this machine only.
 
 1. Make yase listen on localhost only:
    - Bun or Nix: set `YASE_HOST=127.0.0.1`.
-   - Docker: leave `YASE_HOST` unset, and publish the port as `"127.0.0.1:8787:8787/tcp"` in `compose.yaml`.
+   - Docker: set `YASE_BIND=127.0.0.1` in `deploy/.env`. Leave `YASE_HOST` unset.
 2. Install `cloudflared` and make a tunnel in **Zero Trust**, **Networks**, **Tunnels**.
 3. Add a public hostname:
    - **Subdomain and domain:** the name devices use, such as `yase` and `example.com`.
    - **Service:** type `HTTP`, URL `localhost:8787`.
-4. Set `YASE_PUBLIC_URL=https://yase.example.com` and `TRUST_PROXY=cloudflare`, then restart yase.
+4. Set `YASE_PUBLIC_URL=https://yase.example.com` and `TRUST_PROXY=cloudflare` (in `deploy/.env` with Docker), then restart yase.
 
 #### Hostname and URL mix-ups
 
@@ -46,7 +46,7 @@ What happens if you mix them up:
 
 - **`YASE_HOST` set to a URL** such as `https://yase.example.com`: yase won't start. It says `YASE_HOST must be an address on this machine` and tells you to put the address in `YASE_PUBLIC_URL`. `YASE_HOST` only picks which local network card to listen on.
 - **`YASE_HOST` set to a bare name** such as `yase.example.com`: the name points at Cloudflare, not this machine, so yase can't listen on it. It won't start and says the same thing.
-- **`YASE_HOST=127.0.0.1` inside Docker:** yase listens inside the container only, and nothing outside can reach it. Leave it unset in Docker and limit the published port instead.
+- **`YASE_HOST=127.0.0.1` inside Docker:** yase listens inside the container only, and nothing outside can reach it. Leave it unset in Docker and set `YASE_BIND=127.0.0.1` instead.
 - **Service set to `https://localhost:8787`:** yase speaks plain HTTP here, so the TLS handshake fails and Cloudflare shows a 502 error. Use `http://`.
 - **Service set to the public URL**, such as `https://yase.example.com`: the tunnel sends requests back to Cloudflare instead of to yase. Sync fails. The service is always the local address.
 - **`cloudflared` in its own container:** `localhost` there is the `cloudflared` container. Use the yase container's name on a shared Docker network, such as `http://yase:8787`.
@@ -55,7 +55,7 @@ What happens if you mix them up:
 
 ### Cloudflare DNS record
 
-Point an orange-cloud DNS record at the server. Cloudflare only proxies some ports, and 8787 isn't one. Either publish yase on port 443 (with Docker, `YASE_PORT=443`), or add an **Origin Rule** that sends the hostname to port 8787.
+Point an orange-cloud DNS record at the server. Cloudflare only proxies some ports, and 8787 isn't one. Either publish yase on port 443 (with Docker, `YASE_PORT=443` in `deploy/.env`), or add an **Origin Rule** that sends the hostname to port 8787.
 
 Set the SSL mode to **Full (strict)** and give yase a [Cloudflare origin certificate](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/) with `YASE_TLS_CERT` and `YASE_TLS_KEY`. Without it, traffic between Cloudflare and the server is plain HTTP. The vault data is still end-to-end encrypted, but device tokens are not.
 
@@ -79,7 +79,7 @@ YASE_TLS_KEY=/etc/letsencrypt/live/yase.example.com/privkey.pem \
 bun packages/server/src/cli.ts serve
 ```
 
-yase then serves HTTP/1.1, HTTP/2 and HTTP/3 on the same port. HTTP/3 uses UDP, so open the port for UDP too. With Docker, uncomment the `/udp` line in `compose.yaml`. If HTTP/3 gives trouble, set `YASE_HTTP3=0`.
+yase then serves HTTP/1.1, HTTP/2 and HTTP/3 on the same port. HTTP/3 uses UDP, so open the port for UDP too. With Docker, copy `deploy/compose.override.yaml.example` to `deploy/compose.override.yaml`. It mounts the certificate and opens UDP. If HTTP/3 gives trouble, set `YASE_HTTP3=0`.
 
 yase reads the certificate at start and won't start if it can't, or if the key doesn't match. Restart it after the certificate renews:
 
@@ -92,7 +92,7 @@ The key must be readable by the user yase runs as. certbot keeps keys readable b
 
 Caddy gets a certificate by itself and serves HTTP/3 to your devices.
 
-1. Start yase with `YASE_HOST=127.0.0.1` and `TRUST_PROXY=1`. With Docker, publish the port as `"127.0.0.1:8787:8787/tcp"` instead of setting `YASE_HOST`.
+1. Start yase with `YASE_HOST=127.0.0.1` and `TRUST_PROXY=1`. With Docker, set `YASE_BIND=127.0.0.1` in `deploy/.env` instead of `YASE_HOST`.
 2. Add this to your Caddyfile:
 
    ```caddy

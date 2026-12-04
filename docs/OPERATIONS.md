@@ -6,7 +6,7 @@ The full guide is in the [wiki](https://github.com/Hysterelius/yase/wiki). Its p
 
 ```sh
 git clone https://github.com/Hysterelius/yase.git && cd yase
-# Edit deploy/compose.yaml: set YASE_PUBLIC_URL and TRUST_PROXY.
+cp deploy/.env.example deploy/.env   # then set YASE_PUBLIC_URL and TRUST_PROXY in it
 mkdir -p deploy/data && sudo chown 1000:1000 deploy/data
 docker compose -f deploy/compose.yaml up -d
 docker compose -f deploy/compose.yaml exec yase bun packages/server/src/cli.ts vault create notes
