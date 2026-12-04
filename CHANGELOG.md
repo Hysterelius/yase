@@ -2,6 +2,20 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com) and the project uses [semantic versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-04
+
+### Features
+
+- **server:** The admin CLI has `--help` everywhere and new commands: `vault list`, `vault rename`, `vault delete --confirm <name>`, `device rename`, `log`, `check` and `verify`
+- **server:** `yase-server` is on the path inside the Docker image, so `docker compose exec yase sh` gives an admin shell
+- **server:** A settled server uses no CPU and about 34 MB of memory. It loads only what it serves, and runs one full GC 30 s after start or after the last request
+- **server:** `/healthz` for the Docker health check. It answers only the container itself and isn't logged
+
+### Changes
+
+- **format:** Version 1 changed in place, since nobody uses yase yet. HMAC-SHA-512 and HKDF-SHA-512 throughout, in line with CNSA 2.0. File blobs use a key made from their ID, so they store no nonce. A 5-byte header with the ID in the authenticated data. Shards and roots point at blobs by index instead of repeating hex IDs. Vaults made with earlier versions can't be read
+- **docs:** A comparison with other sync tools, and format security notes
+
 ## [0.2.1] - 2026-12-04
 
 ### Changes
